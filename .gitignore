@@ -1,0 +1,11 @@
+data/*.json
+data/*.tmp
+out/
+cache/
+.env
+broadcast/
+node_modules/
+cache/
+artifacts/
+out/
+.env

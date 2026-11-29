@@ -1,0 +1,29 @@
+{
+  "name": "veldriz",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Evidence-bound authorization backend for autonomous agents",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test",
+    "deploy:diana": "hardhat run scripts/deploy-diana.js --network diana",
+    "window:diana:status": "node scripts/window-diana.js status",
+    "window:diana:open": "node scripts/window-diana.js open",
+    "vault:diana": "node scripts/manage-vault-diana.js"
+  },
+  "devDependencies": {
+    "@cosmjs/stargate": "^0.39.0",
+    "@nomicfoundation/hardhat-ethers": "^4.0.0",
+    "@qorechain/sdk": "^0.14.0",
+    "@scure/base": "^2.0.0",
+    "dotenv": "^16.4.7",
+    "ethers": "^6.13.5",
+    "hardhat": "^3.0.0"
+  },
+  "veldriz": {
+    "network": "diana",
+    "chainId": 9800
+  },
+  "engines": { "node": ">=20" }
+}

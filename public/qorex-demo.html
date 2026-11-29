@@ -1,0 +1,6 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Veldriz · QoreX Diana demo</title><link rel="stylesheet" href="/qorex-demo.css"></head>
+<body><main><a href="/app">← Veldriz workspace</a><p class="eyebrow">QORECHAIN DIANA TESTNET · NATIVE LANE</p><h1>Hybrid signed transfer</h1><p>Connect QoreX, then submit a small native QOR transfer for wallet approval. QoreX decodes the message and adds the ML-DSA-87 layer before broadcast.</p>
+<section><button id="connect">Connect QoreX</button><span id="wallet">Wallet not connected</span></section>
+<form id="send"><label>Recipient QoreChain address<input name="to" required placeholder="qor1…"></label><label>Amount in uqor<input name="amount" required inputmode="numeric" pattern="[0-9]+" value="1"></label><button id="send-button" disabled>Review and send in QoreX</button></form>
+<p id="status" role="status">Connect a QoreX wallet set to Diana testnet.</p><div id="result" hidden></div><p class="note">This native transfer is separate from the Diana EVM vault flow. A memo is not evidence of hybrid signing; use the QoreX approval and explorer result in your demo video.</p></main><script type="module" src="/qorex-demo.js"></script></body></html>
