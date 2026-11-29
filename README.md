@@ -1,59 +1,302 @@
 # Veldriz
 
-Veldriz is an evidence-bound authorization backend for autonomous agents. A decision snapshots the exact versions of its supporting evidence; any later evidence update or revocation invalidates pending approvals. Policy limits are rechecked at execution time.
+### Evidence changes. Decisions must too.
 
-## Run
+Veldriz is a local prototype for evidence-bound authorization workflows. It records agent identities, versions evidence, and invalidates pending decisions when their evidence changes. It can submit a real Diana EVM payment through a configured VeldrizVault, but only when the vault, signer, and network are verified at runtime. This repository does not include an autonomous agent runtime or a verified deployment/transaction.
 
-Requires Node.js 20 or newer. Install the project dependencies with `npm install` before starting the API and workspace.
+**Workspace:** [open the local app](http://localhost:8787/app) after starting the server · **Landing page:** [localhost:8787](http://localhost:8787/) · **QoreX native transfer demo:** [localhost:8787/qorex-demo](http://localhost:8787/qorex-demo)
 
-```sh
+There is no hosted demo or demo video committed here. No product screenshots are present in the repository, so this README does not link to placeholder images.
+
+## Contents
+
+- [The problem](#the-problem)
+- [What Veldriz does](#what-veldriz-does)
+- [Verify the evidence flow](#verify-the-evidence-flow)
+- [QoreChain and QoreX](#qorechain-and-qorex)
+- [Architecture](#architecture)
+- [Decision integrity](#decision-integrity)
+- [Integrity Lab](#integrity-lab)
+- [Evidence and authorization](#evidence-and-authorization)
+- [Dependency-aware invalidation](#dependency-aware-invalidation)
+- [Evidence snapshots](#evidence-snapshots)
+- [Designed for agent integrations](#designed-for-agent-integrations)
+- [API](#api)
+- [Engineering decisions](#engineering-decisions)
+- [Implementation status](#implementation-status)
+- [Technology](#technology)
+- [Project layout](#project-layout)
+- [Run locally](#run-locally)
+- [Tests](#tests)
+- [Documentation](#documentation)
+
+## The problem
+
+An approval can become unsafe after it is created. A source record may be corrected or revoked while a decision is still waiting to execute. If the system only remembers that approval was granted, it can act on stale evidence.
+
+Veldriz ties each decision to the specific evidence versions it used. A change invalidates pending decisions, and the service checks the evidence and policy again before attempting execution. The current implementation is a local, single-process prototype: its registry is not caller authentication, and its decision service does not run agents.
+
+## What Veldriz does
+
+The implemented workflow is:
+
+```text
+REGISTER → BIND → AUTHORIZE → DETECT → INVALIDATE → RE-EVALUATE
+```
+
+1. Register an agent identifier in the local registry.
+2. Add evidence and bind a decision to evidence IDs, versions, and digests.
+3. Evaluate the request's policy and store it as pending or rejected.
+4. Update or revoke evidence; pending decisions that reference it become invalidated.
+5. Re-evaluate with current evidence by creating a new decision. An invalidated approval cannot be executed.
+
+The app has no committed screenshots. Screenshots should be added only after capturing the current UI; the previous Integrity Lab page was removed and is not part of this build.
+
+## Verify the evidence flow
+
+These examples were run against the local HTTP API using a temporary data directory. The observed responses showed an agent registered as `active`, evidence version `1`, a decision created as `pending`, and that decision changing to `invalidated` after the evidence was updated to version `2`. The update response returned a new SHA-256 digest. No Diana payment was submitted in this check.
+
+Start Veldriz in one PowerShell window:
+
+```powershell
+npm install
 npm start
 ```
 
-The server listens on `http://localhost:8787` by default. Open `/` for the product landing page and `/app` for the API-backed workspace. Set `PORT` to change the port and `VELDRIZ_DATA_DIR` to change where its JSON state files are stored. See [docs/frontend-api-map.md](docs/frontend-api-map.md) for implemented API surfaces and unavailable backend features.
+Then run this sequence in another PowerShell window. It uses fresh IDs; if you run it again against the same data directory, change the agent ID.
 
-## API flow
+```powershell
+$base = 'http://127.0.0.1:8787'
+$agent = Invoke-RestMethod -Method Post "$base/v1/agents" -ContentType 'application/json' -Body (@{ id = 'readme-auditor'; name = 'README Auditor' } | ConvertTo-Json)
+$evidence = Invoke-RestMethod -Method Post "$base/v1/evidence" -ContentType 'application/json' -Body (@{ source = 'invoice'; content = 'Invoice total is 12 QOR.' } | ConvertTo-Json)
+$decision = Invoke-RestMethod -Method Post "$base/v1/decisions" -ContentType 'application/json' -Body (@{ agentId = $agent.id; action = @{ type = 'review'; amount = 12; currency = 'QOR' }; evidenceIds = @($evidence.id) } | ConvertTo-Json -Depth 5)
+$decision.status
 
-1. `POST /v1/agents` — register an agent with a stable `id`, `name`, and optional `description`. New decision requests require an active registered agent ID. The registry groups requests but does not authenticate API callers.
-2. `POST /v1/evidence` — register evidence with `source`, `content`, and optional `metadata`.
-3. `POST /v1/decisions` — submit `agentId`, `action` (`{type, amount?, currency?, destination?}`), `evidenceIds`, and optional `policy` (`maxAmount`, `currency`, `allowedDestinations`). The service records an immutable evidence snapshot and issues a pending approval only when the agent is active, references are current, and policy permits the action.
-4. `POST /v1/evidence/:id/revoke` — revoke a record; pending decisions using it are invalidated.
-5. `POST /v1/decisions/:id/execute` — recheck evidence and policy, then submit a real payment to the configured Diana vault. If the vault is not ready, execution fails and the decision remains pending. Repeated successful requests return the existing result.
+Invoke-RestMethod -Method Put "$base/v1/evidence/$($evidence.id)" -ContentType 'application/json' -Body (@{ content = 'Invoice total is 15 QOR.' } | ConvertTo-Json) | Out-Null
+(Invoke-RestMethod "$base/v1/decisions/$($decision.id)").status
+```
 
-Useful read endpoints: `GET /health`, `GET /v1/execution`, `GET /v1/evidence/:id`, `GET /v1/decisions/:id`, and `GET /v1/ledger`.
+Observed status values from the verified sequence:
 
-`GET /v1/network` checks the configured Diana EVM JSON-RPC endpoint, expected chain ID `9800` (`0x2648`), and latest block. The default endpoint is `https://evm-testnet.qore.host`; override it with `QORECHAIN_RPC_URL`.
+```text
+pending
+invalidated
+```
 
-Errors use JSON `{ "error": { "code", "message" } }`. Request bodies are limited to 1 MiB. State updates are persisted atomically to local JSON files; this is a single-process prototype, not production storage.
+To inspect runtime readiness before attempting an on-chain payment, query `GET /v1/execution`. A response with `ready: false` means the adapter could not verify the RPC/vault/signer prerequisites; no local simulated payment is used as a fallback. `GET /v1/network` is a read-only Diana RPC check.
 
-## Architecture and next integration seam
+## QoreChain and QoreX
 
-`src/domain.js` owns evidence, decision, and policy rules. `src/store.js` provides atomic local persistence. `src/server.js` exposes the HTTP API. `src/qorechain.js` checks Diana EVM JSON-RPC network identity and block height. `src/chain-adapter.js` signs EIP-712 approvals and submits payments to the configured vault. There is no simulated execution adapter.
+There are two distinct integrations in this repository:
 
-The service supports version tracking, decision invalidation, and QoreChain Diana EVM payment execution when the vault and signer are configured and ready. It does not use post-quantum signatures for EVM approvals or run an autonomous agent. The backend uses the configured local mnemonic for EIP-712 signing and transaction submission; the QoreChain EVM authorization window gates each transaction. Workspace data is persisted locally as JSON. See [Diana vault integration](docs/onchain-integration.md) for setup and operational boundaries.
+- **Diana EVM vault:** `VeldrizVault.sol` accepts single-use EIP-712 secp256k1 approvals from the configured decision signer. The service submits an EVM transaction only after it verifies the configured Diana vault, signer, chain, policy, destination, and balance-related state. The QoreChain EVM authorization window gates transaction admission, but does not turn the contract's EIP-712 approval into a post-quantum signature.
+- **QoreX native demo:** `/qorex-demo` connects to QoreX and calls `window.qorex.native.signAndBroadcast` for a Diana native `MsgSend`. The page reports the returned transaction hash and shield status. QoreX is separate from the companion-wallet workspace; this demo does not wrap or replace that app.
 
-## QoreX hybrid transaction demo
+No eligible-address transaction hash, confirmed explorer proof, or demo video is recorded in this repository. Do not infer hybrid signing from a memo or from the EVM authorization window. A submission demo should show QoreX connected on the site, the transaction approved in QoreX, and the confirmed transaction on the testnet explorer; publish the hash only after verifying the sender is linked to the project or listed in the project's Testnet addresses.
 
-The hardware-wallet flow is independent of the Diana EVM vault and does not require QoreX to replace or wrap the companion app. QoreX is connected separately for Quantum Pass eligibility. Start Veldriz and open [the QoreX Diana demo](http://localhost:8787/qorex-demo), connect QoreX, enter a recipient and a small amount in `uqor`, then approve the decoded native transfer in QoreX. The app calls `window.qorex.native.signAndBroadcast` on `qorechain-diana` and displays the returned hash, explorer link, and QoreX `shield` status. Only present a transaction as hybrid-signed when QoreX reports `shielded`.
+The generated `create-qorechain-dapp` starter discussed for the submission is not present in this repository. The custom `/qorex-demo` page is not that generated starter.
 
-Before recording the demo, confirm the connected sending address is the QoreX address linked for the project or one listed under **Testnet addresses** on the project page. In the video, show the QoreX connection on the demo site, the transaction review and approval in QoreX, and the confirmed transaction on [explore.qore.network](https://explore.qore.network/). A memo is not proof of hybrid signing.
+## Architecture
 
-**Confirmed Diana testnet transaction:** _Pending a QoreX-approved broadcast from an eligible project address._ Add the confirmed transaction hash here before submitting; do not use a fabricated or unrelated hash.
+```mermaid
+flowchart LR
+  Browser[Vanilla JS workspace] -->|HTTP JSON| API[src/server.js]
+  API --> Domain[src/domain.js]
+  Domain --> Store[src/store.js\nlocal JSON files]
+  Domain --> Adapter[src/chain-adapter.js]
+  Adapter --> RPC[Diana EVM RPC]
+  Adapter --> Vault[VeldrizVault.sol]
+  QoreX[QoreX dApp browser] -->|native signAndBroadcast| Demo[/qorex-demo page]
+  Demo --> Diana[Diana native chain]
+```
 
-The QoreX demo is a small Veldriz page and is separate from the main companion-wallet/EVM vault flow. The official `create-qorechain-dapp` scaffold could not be fetched in this environment, so its generated project is not yet present in this repository. To generate the official starter when npm registry access is available, run `npm.cmd exec --yes --package=create-qorechain-dapp@0.14.0 -- create-qorechain-dapp apps/qorechain-starter --template fullstack-web --network testnet --yes --no-install`, then retain the scaffold in `apps/qorechain-starter` and include the QoreX connection/send flow in it.
+| Component | Responsibility |
+| --- | --- |
+| `src/server.js` | Serves the static pages and JSON API on loopback. |
+| `src/domain.js` | Validates agent/evidence/decision inputs, checks the implemented policy fields, snapshots evidence, and invalidates pending dependent decisions. |
+| `src/store.js` | Persists agents, evidence, decisions, and ledger entries as local JSON with atomic file replacement. It is single-process storage, not a database. |
+| `src/chain-adapter.js` | Checks the Diana vault and signer, signs EIP-712 approvals, submits payment transactions, and reconciles an already-used decision. |
+| `src/qorechain.js` | Reads the EVM chain ID and latest block from the configured RPC. |
+| `contracts/VeldrizVault.sol` | Enforces signer authorization, deadline, replay protection, revocation, destination allowlist, payment cap, pause, and policy version on chain. |
+| `public/qorex-demo.*` | Connects QoreX for a separate native Diana transfer flow. |
 
-## QoreChain Diana contract
+## Decision integrity
 
-`contracts/VeldrizVault.sol` is the first contract prototype. It holds native QOR, allows an owner to set a decision signer and destination allowlist, caps each payment, and only executes single-use EIP-712 approvals bound to a decision ID and evidence snapshot hash. The contract checks expiry, replay, revocation, the current policy version, destination, and amount. The signer is responsible for checking evidence is still current before signing; if it changes, revoke the decision or issue no signature. This is a deliberate split: the contract verifies authorization and commitments while the backend monitors source evidence.
+Decision evaluation and on-chain enforcement happen in different places:
 
-The contract is ready to compile and deploy with Foundry (`forge build`, then `forge create contracts/VeldrizVault.sol:VeldrizVault --rpc-url https://evm-testnet.qore.host --chain 9800 --private-key "$DEPLOYER_KEY" --constructor-args "$DECISION_SIGNER" "$MAX_PAYMENT_WEI" --broadcast`). Use a dedicated Diana test account only. In QoreX, select its coin-60 Ethereum account, ensure the same key is used by Foundry, register the ML-DSA-87 key and open a bounded EVM authorization window before broadcasting. Never put a recovery phrase or private key in this repository. Constructor arg `MAX_PAYMENT_WEI` is the per-payment native QOR limit in 18-decimal EVM units. Add destinations and fund the deployed contract before payments.
+| Check | Local API | Vault contract |
+| --- | --- | --- |
+| Agent exists and is active | Yes | No |
+| Evidence references exist and are current | Yes | No; the contract receives a committed hash |
+| `maxAmount`, currency, allowed destinations policy | Yes, on request creation and before execution | Destination allowlist and native QOR amount cap are independently enforced |
+| Approval signer | Signs locally with configured wallet | Recovers signer from EIP-712 signature and compares with `decisionSigner` |
+| Expiry, replay, revocation, pause, policy version | Reads relevant vault state before submission | Enforced in contract |
+| Agent authentication | No | No |
 
-For this deployment, `deploy-diana.ps1` checks that the RPC is on Diana (chain ID `9800`), builds the contract, then prompts for the dedicated testnet deployer private key without saving it. Run it from PowerShell after installing Foundry, funding the deployer, and opening its bounded EVM authorization window in QoreX. It uses the decision signer derived from `qor1kg0ral7fdc8heu7jzm5fjwmtkhewr905l227s6` and a maximum payment of `0.01 QOR` (`10000000000000000` wei). Keep the deployer key private. Save the deployed contract address printed by Foundry; then set allowed destinations and fund the vault.
+```mermaid
+stateDiagram-v2
+  [*] --> pending: policy passes
+  [*] --> rejected: policy fails
+  pending --> invalidated: referenced evidence changes or is revoked
+  pending --> rejected: policy fails at execution check
+  pending --> executed: real vault transaction confirmed
+  pending --> pending: execution unavailable or transaction fails
+  invalidated --> [*]
+  rejected --> [*]
+  executed --> [*]
+```
 
-### Hardhat deployment alternative
+## Integrity Lab
 
-Hardhat is also supported. Install project dependencies with `npm install`, copy `.env.example` to `.env`, and set `DEPLOYER_MNEMONIC` locally to a dedicated funded Diana test wallet recovery phrase. Hardhat derives the coin-60 account at `m/44'/60'/0'/0/0`; the script refuses deployment unless that account matches the wallet represented by `qor1kg0ral7fdc8heu7jzm5fjwmtkhewr905l227s6`. The script derives the contract's EVM signer address directly from that native address. Open that account's EVM authorization window in QoreX first. Then run `npm run deploy:diana`. The script checks chain ID 9800 and prints the deployer, balance, transaction hash, and deployed vault address. The phrase remains on your machine and `.env` is ignored by Git. QoreX authorizes the EVM window but does not sign Hardhat transactions; the local Hardhat process derives and signs with the phrase. Do not paste the phrase into chat. After deployment, add allowed destinations and fund the vault.
+The Integrity Lab is **not implemented in the current build**. Its page and scripts were removed; there is no simulated evidence-tampering scenario or lab result to demonstrate. The API evidence-update and invalidation sequence above is a real local application flow, not a mocked lab.
 
-If the QoreX extension cannot open the EVM window, the project includes a local QoreChain SDK helper. After `npm install` has completed, use PowerShell: `npm.cmd run window:diana:status` to inspect the account's PQC key and current window, then `npm.cmd run window:diana:open` to register the canonical key only if missing and open a 600-block window for one EVM transaction with a 1 QOR maximum value including fees. It derives from `DEPLOYER_MNEMONIC` and refuses if the phrase resolves to a different account or a different PQC key is already registered. After it reports the window is live, run `npm.cmd run deploy:diana` promptly; the window has a one-transaction limit. Never share or commit the phrase.
+## Evidence and authorization
 
-QoreChain Diana's docs confirm ordinary Solidity/EVM deployment on chain ID 9800 and require both the account's registered PQC key and an open EVM authorization window for EVM transactions. The native-lane PQC authorization gates EVM transaction admission; this contract's approvals are EIP-712 secp256k1 signatures. It does not claim that the approval signature itself is post-quantum. Sources: [EVM Development](https://docs.qorechain.io/developer-guide/evm-development/), [Wallet Setup](https://docs.qorechain.io/getting-started/wallet-setup/), [Deploy on QoreChain in 5 Minutes](https://docs.qorechain.io/getting-started/deploy-in-5-minutes/).
+Evidence requires a source and string content. The service stores a SHA-256 digest of the JSON-serialized content, a monotonically increasing version, optional metadata, and a revocation flag. Updates increment the version and digest. Revocation increments the version and permanently prevents further updates.
+
+Decision creation requires an active registered agent ID, an action type, and at least one unique, current evidence ID. The service captures each referenced evidence ID/version/digest and hashes that snapshot. Implemented policy checks are `maxAmount`, `currency`, and `allowedDestinations`; this is a small per-decision policy object, not a policy registry. A policy violation is stored as a rejected decision.
+
+## Dependency-aware invalidation
+
+```mermaid
+flowchart TD
+  Evidence[Evidence record] --> Snapshot1[Decision A snapshot]
+  Evidence --> Snapshot2[Decision B snapshot]
+  Edit[Update or revoke evidence] --> Version[Increment version and refresh digest]
+  Version --> Invalidate[Invalidate each pending decision referencing the evidence]
+  Snapshot1 --> Invalidate
+  Snapshot2 --> Invalidate
+```
+
+The service scans pending decisions for the changed evidence ID and invalidates every match. At execution time it also rechecks that the snapshot still matches current records. This is an in-process scan over local JSON state; there is no indexed dependency database or concurrent multi-process coordination.
+
+## Evidence snapshots
+
+Each decision stores a snapshot containing the referenced evidence IDs, versions, and digests plus a hash of that snapshot. The vault's EIP-712 approval binds that hash to the decision ID, recipient, amount, expiry, and current policy version. The contract cannot inspect the source evidence or prove that the signer evaluated it correctly; the configured backend signer is trusted to check current evidence before signing.
+
+## Designed for agent integrations
+
+The JSON API accepts requests on behalf of a registered agent ID. Registration is bookkeeping only: there is no agent process, caller authentication, credential issuance, run endpoint, or autonomous execution. API errors use a consistent `{ "error": { "code", "message" } }` shape. Examples include `invalid_agent`, `agent_not_found`, `agent_paused`, `evidence_revoked`, `decision_not_pending`, and `execution_failed`.
+
+## API
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/health` | Service health and selected execution mode. |
+| `GET` | `/v1/execution` | Diana adapter configuration and live readiness. |
+| `GET` | `/v1/network` | Read-only chain ID and latest block check. |
+| `GET` | `/v1/agents` | List registered agents. |
+| `POST` | `/v1/agents` | Register an agent ID and name. |
+| `GET` | `/v1/agents/:id` | Get an agent and its decision count. |
+| `PATCH` | `/v1/agents/:id` | Set agent status to `active` or `paused`. |
+| `GET`, `POST` | `/v1/evidence` | List or create evidence. |
+| `GET`, `PUT` | `/v1/evidence/:id` | Get or update evidence. |
+| `POST` | `/v1/evidence/:id/revoke` | Revoke evidence. |
+| `GET`, `POST` | `/v1/decisions` | List or create decisions. |
+| `GET` | `/v1/decisions/:id` | Get a decision. |
+| `POST` | `/v1/decisions/:id/execute` | Recheck and submit a pending payment to the real Diana vault. |
+| `GET` | `/v1/ledger` | Read locally persisted successful execution records. |
+
+Requests are JSON and limited to 1 MiB. The server binds to `127.0.0.1` and has no API authentication; do not expose this prototype to an untrusted network.
+
+## Engineering decisions
+
+- **Fail closed on chain execution:** there is no simulation adapter. Without a verifiably ready Diana vault, execution returns an error and leaves a valid decision pending.
+- **Keep evidence truth off chain:** the service checks evidence freshness; the contract checks the signed commitment and payment authorization rules. The signer remains a trust boundary.
+- **Keep QoreX native and EVM flows distinct:** the native demo uses QoreX's native signing API; the vault integration uses a local mnemonic-derived EVM signer and EIP-712.
+- **Use local JSON while the prototype is small:** atomic file replacement keeps the setup dependency-light, but it does not provide database transactions, multi-process safety, or production durability.
+
+## Implementation status
+
+| Capability | Status | Notes |
+| --- | --- | --- |
+| Agent registry and pause/resume | Implemented | Local registry only; no caller authentication or agent runtime. |
+| Evidence create, update, revoke, version, and digest | Implemented | Persisted in local JSON files. |
+| Evidence-bound decisions and invalidation | Implemented | Pending decisions are invalidated when referenced evidence changes or is revoked. |
+| Per-decision policy checks | Implemented | Supports `maxAmount`, `currency`, and `allowedDestinations`; no policy registry. |
+| Diana vault Solidity contract | Implemented | Source is in the repository; this status does not claim a verified live deployment. |
+| Diana EVM payment execution | Configuration dependent | Requires reachable Diana RPC, deployed vault, matching signer/owner, permissions, funds, and a live QoreChain authorization window. No confirmed transaction is published here. |
+| QoreX native send page | Implemented | Calls the native QoreX API; actual wallet availability, broadcast, and shield result require a live QoreX session. |
+| Confirmed hybrid transaction proof and demo video | Not implemented | No eligible sender hash or video is recorded in this repository. |
+| Generated `create-qorechain-dapp` starter | Not implemented | Not present; custom demo page is not the generated starter. |
+| Integrity Lab | Not implemented | Removed; no simulated lab scenarios are present. |
+| Screenshots | Not implemented | No screenshot assets are committed. |
+| Mocked/simulated payment path | Not implemented | The server only selects the on-chain adapter; old simulated records are stripped during store initialization. |
+
+## Technology
+
+- Node.js 20 or newer, native HTTP server, and vanilla HTML/CSS/JavaScript.
+- Local JSON persistence with atomic file replacement.
+- Solidity `^0.8.24`, Foundry configuration, and Hardhat deployment scripts.
+- `ethers` for the Diana EVM adapter; `@qorechain/sdk` and CosmJS for Diana account/window helpers; QoreX's native browser API for the separate transfer demo.
+- Diana EVM chain ID `9800` (`0x2648`), default RPC `https://evm-testnet.qore.host`.
+
+## Project layout
+
+```text
+.
+├── contracts/
+│   └── VeldrizVault.sol
+├── docs/
+│   ├── frontend-api-map.md
+│   └── onchain-integration.md
+├── public/
+│   ├── app.css
+│   ├── app.js
+│   ├── index.html
+│   ├── landing.html
+│   ├── qorex-demo.css
+│   ├── qorex-demo.html
+│   ├── qorex-demo.js
+│   ├── site.css
+│   └── site.js
+├── scripts/
+│   ├── deploy-diana.js
+│   ├── manage-vault-diana.js
+│   └── window-diana.js
+├── src/
+│   ├── chain-adapter.js
+│   ├── domain.js
+│   ├── qorechain.js
+│   ├── server.js
+│   ├── store.js
+│   └── vault-abi.js
+├── test/
+│   ├── domain.test.js
+│   └── server.test.js
+├── .env.example
+├── hardhat.config.js
+├── package.json
+└── README.md
+```
+
+## Run locally
+
+Requirements: Node.js 20+. Install dependencies and start the server:
+
+```powershell
+npm install
+npm start
+```
+
+Open [http://localhost:8787](http://localhost:8787) for the landing page, [http://localhost:8787/app](http://localhost:8787/app) for the workspace, or [http://localhost:8787/qorex-demo](http://localhost:8787/qorex-demo) for the QoreX page. Set `PORT` to change the port and `VELDRIZ_DATA_DIR` to choose the local JSON data directory. Runtime Diana readiness can be inspected at `/v1/execution`.
+
+To configure real EVM payment execution, follow [the Diana vault integration guide](docs/onchain-integration.md). Keep `.env` and all wallet recovery material private. The example contract address in that guide must be independently verified against your deployment output before use; it is not evidence of a current deployment.
+
+## Tests
+
+Run the repository's Node test suite with:
+
+```powershell
+npm test
+```
+
+The test files cover evidence update/revocation invalidation, policy rejection, unavailable on-chain execution behavior, agent pause enforcement, HTTP registration, and readiness without a configured vault. This README update did not run the test suite.
+
+## Documentation
+
+- [Frontend and API boundaries](docs/frontend-api-map.md)
+- [Diana vault integration and operational boundaries](docs/onchain-integration.md)
+- [QoreChain EVM development](https://docs.qorechain.io/developer-guide/evm-development/)
+- [QoreChain wallet setup](https://docs.qorechain.io/getting-started/wallet-setup/)
+- [QoreChain deployment guide](https://docs.qorechain.io/getting-started/deploy-in-5-minutes/)
