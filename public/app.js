@@ -133,7 +133,17 @@ function renderPolicies() {
 function render() {
   renderOverview(); renderDecisions(); renderEvidence(); renderLedger(); renderNetwork(); renderSettings(); renderAgents(); renderPolicies();
   const modeLabel = byId('execution-mode-label');
-  if (modeLabel) modeLabel.textContent = state.execution?.ready ? 'DIANA ON-CHAIN' : 'DIANA NOT CONFIGURED';
+  if (modeLabel) {
+    const execution = state.execution;
+    modeLabel.textContent = execution?.ready
+      ? 'DIANA ON-CHAIN'
+      : execution?.configured
+        ? 'DIANA UNAVAILABLE'
+        : 'DIANA NOT CONFIGURED';
+    modeLabel.parentElement.title = execution?.ready
+      ? 'Diana vault and signer are verified and ready.'
+      : execution?.error ?? 'Configure the Diana vault address and signer.';
+  }
   byId('pending-count').textContent = state.decisions.filter((item) => item.status === 'pending').length;
   document.querySelectorAll('[data-page]').forEach((element) => element.classList.toggle('active', element.dataset.page === state.page));
   document.querySelectorAll('.page-section').forEach((element) => element.classList.toggle('hidden', element.id !== `page-${state.page}`));
