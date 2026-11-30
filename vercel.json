@@ -4,7 +4,7 @@
   "buildCommand": "",
   "outputDirectory": "public",
   "functions": {
-    "api/[...route].js": {
+    "api/index.js": {
       "maxDuration": 30
     }
   },
@@ -13,8 +13,8 @@
     { "source": "/app/", "destination": "/workspace.html" },
     { "source": "/qorex-demo", "destination": "/qorex-demo.html" },
     { "source": "/qorex-demo/", "destination": "/qorex-demo.html" },
-    { "source": "/health", "destination": "/api/health" },
-    { "source": "/v1", "destination": "/api/v1" },
-    { "source": "/v1/:path*", "destination": "/api/v1/:path*" }
+    { "source": "/health", "destination": "/api/index?route=/health" },
+    { "source": "/v1", "destination": "/api/index?route=/v1" },
+    { "source": "/v1/:path*", "destination": "/api/index?route=/v1/:path*" }
   ]
 }

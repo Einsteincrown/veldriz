@@ -256,7 +256,7 @@ Requests are JSON and limited to 1 MiB. The server binds to `127.0.0.1` and has 
 │   ├── manage-vault-diana.js
 │   └── window-diana.js
 ├── api/
-│   └── [...route].js
+│   └── index.js
 ├── src/
 │   ├── chain-adapter.js
 │   ├── domain.js
@@ -289,7 +289,7 @@ To configure real EVM payment execution, follow [the Diana vault integration gui
 
 ## Deploy to Vercel
 
-The app now uses Vercel's static hosting for the existing `public/` pages and a Node.js Function for the existing API handler. `public/index.html` is the landing page, so Vercel serves it directly at `/`; `public/workspace.html` is served at `/app`. Browser JavaScript files under `public/` are static assets, never function entrypoints. `npm start` remains the local server entry point; Vercel does not run it as a persistent process. The root `api/[...route].js` adapter forwards hosted requests into the same router in `src/server.js`.
+The app now uses Vercel's static hosting for the existing `public/` pages and a Node.js Function for the existing API handler. `public/index.html` is the landing page, so Vercel serves it directly at `/`; `public/workspace.html` is served at `/app`. Browser JavaScript files under `public/` are static assets, never function entrypoints. `npm start` remains the local server entry point; Vercel does not run it as a persistent process. The root `api/index.js` adapter forwards hosted requests into the same router in `src/server.js`.
 
 1. Import this repository into Vercel. Set **Root Directory** to the directory containing `package.json`, `api/`, and `vercel.json` (the repository root for this project). Set **Framework Preset** to **Other** and **Node.js Version** to **22.x** (20.x or newer also satisfies the project engine requirement).
 2. Leave **Build Command** empty; there is no frontend compilation step. `vercel.json` sets **Output Directory** to `public`. Vercel installs dependencies from `package-lock.json` and discovers the function under `api/`.

@@ -212,6 +212,11 @@ document.addEventListener('click', async (event) => {
 
 byId('decision-form').addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (event.submitter?.value === 'cancel') {
+    event.currentTarget.reset();
+    byId('decision-modal').close('cancel');
+    return;
+  }
   const form = new FormData(event.currentTarget);
   const evidenceIds = form.getAll('evidenceIds');
   if (!evidenceIds.length) { showToast('Select at least one current evidence record.', true); return; }
