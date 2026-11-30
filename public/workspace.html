@@ -72,7 +72,7 @@
     <div class="toast-region" id="toast-region" aria-live="polite"></div>
     <dialog class="modal" id="decision-modal">
       <form method="dialog" class="modal-card" id="decision-form">
-        <div class="modal-heading"><div><span class="eyebrow">NEW AUTHORIZATION</span><h2>Create a decision</h2><p>Connect an action to current evidence and policy.</p></div><button class="modal-close" value="cancel" aria-label="Close">×</button></div>
+        <div class="modal-heading"><div><span class="eyebrow">NEW AUTHORIZATION</span><h2>Create a decision</h2><p>Connect an action to current evidence and policy.</p></div><button class="modal-close" type="button" data-action="close-decision" aria-label="Close">×</button></div>
         <div class="form-grid">
           <label class="form-field full-field"><span>Registered agent</span><select name="agentId" id="agent-select" required></select><small id="agent-select-help"></small></label>
           <label class="form-field full-field"><span>Action type</span><input name="type" placeholder="e.g. transfer" required></label>
@@ -85,7 +85,7 @@
           <label class="form-field"><span>Policy currency</span><input name="policyCurrency" placeholder="e.g. QOR"></label>
           <label class="form-field full-field"><span>Allowed destinations <em>Comma separated; leave blank for any</em></span><input name="allowedDestinations" placeholder="wallet-1, treasury"></label>
         </div>
-        <div class="modal-actions"><button class="button button-secondary" value="cancel">Cancel</button><button class="button button-primary" id="submit-decision" type="submit" value="default"><span>Review decision</span><span>→</span></button></div>
+        <div class="modal-actions"><button class="button button-secondary" type="button" data-action="close-decision">Cancel</button><button class="button button-primary" id="submit-decision" type="submit" value="default"><span>Review decision</span><span>→</span></button></div>
       </form>
     </dialog>
 

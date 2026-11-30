@@ -198,6 +198,7 @@ document.addEventListener('click', async (event) => {
   const control = event.target.closest('[data-action]'); if (!control) return;
   const { action, id } = control.dataset;
   if (action === 'new-decision') openDecisionModal();
+  if (action === 'close-decision') { byId('decision-form').reset(); byId('decision-modal').close('cancel'); }
   if (action === 'new-agent') byId('agent-modal').showModal();
   if (action === 'new-evidence') byId('evidence-modal').showModal();
   if (action === 'refresh') loadData();
