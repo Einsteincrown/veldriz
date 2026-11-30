@@ -61,6 +61,11 @@ function evidenceItems(list) {
   return list.slice(0, 5).map((item) => `<div class="evidence-item"><div class="evidence-indicator ${item.revoked ? 'revoked' : ''}">${item.revoked ? '×' : '✓'}</div><div class="evidence-info"><strong>${escapeHtml(item.source)}</strong><span>v${item.version} · ${item.revoked ? 'Revoked' : 'Current'} · ${escapeHtml(dateLabel(item.updatedAt))}</span></div><button class="row-action" data-action="evidence-detail" data-id="${escapeHtml(item.id)}">View</button></div>`).join('');
 }
 
+function overviewAgents(list) {
+  if (!list.length) return `<div class="empty-state"><div class="empty-symbol">◎</div><strong>No agents registered</strong><p>Register an agent identity to group decision requests.</p><button class="button button-secondary button-small" data-action="new-agent">Register an agent</button></div>`;
+  return list.slice(0, 5).map((agent) => `<div class="evidence-item"><div class="evidence-indicator">◎</div><div class="evidence-info"><strong>${escapeHtml(agent.name)}</strong><span>${escapeHtml(agent.id)} · ${escapeHtml(agent.status)}</span></div></div>`).join('');
+}
+
 function networkCard() {
   const connected = state.network?.connected;
   const execution = state.execution?.ready ? 'Diana EVM execution ready' : 'Diana EVM execution unavailable';
@@ -81,7 +86,7 @@ function renderOverview() {
       <article class="stat-card"><div class="stat-top"><span>Invalidated</span><span class="stat-icon amber">↺</span></div><div class="stat-value"><strong>${invalidated}</strong><span>decisions</span></div><div class="stat-note">Evidence changed or revoked</div></article>
     </div>
     <div class="content-grid"><section class="panel"><div class="panel-header"><div><div class="panel-title">Recent decisions</div><div class="panel-subtitle">Latest authorization activity</div></div><button class="text-link" data-page="decisions">All decisions&nbsp; →</button></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Action</th><th>Agent</th><th>Status</th><th>Created</th><th></th></tr></thead><tbody>${decisionRows(state.decisions.slice(0, 5), true)}</tbody></table></div></section>
-      <div class="side-stack">${networkCard()}<section class="panel"><div class="panel-header"><div><div class="panel-title">Evidence register</div><div class="panel-subtitle">Recent source records</div></div><button class="text-link" data-page="evidence">View all&nbsp; →</button></div><div class="evidence-list">${evidenceItems(state.evidence)}</div></section><div class="network-note"><strong>Diana contract execution</strong>Payments are submitted to the configured Diana vault after evidence and on-chain policy checks.</div></div></div>`;
+      <div class="side-stack">${networkCard()}<section class="panel"><div class="panel-header"><div><div class="panel-title">Registered agents</div><div class="panel-subtitle">${state.agents.length} ${state.agents.length === 1 ? 'agent' : 'agents'}</div></div><button class="text-link" data-page="agents">View all&nbsp; →</button></div><div class="evidence-list">${overviewAgents(state.agents)}</div></section><section class="panel"><div class="panel-header"><div><div class="panel-title">Evidence register</div><div class="panel-subtitle">Recent source records</div></div><button class="text-link" data-page="evidence">View all&nbsp; →</button></div><div class="evidence-list">${evidenceItems(state.evidence)}</div></section><div class="network-note"><strong>Diana contract execution</strong>Payments are submitted to the configured Diana vault after evidence and on-chain policy checks.</div></div></div>`;
 }
 
 function renderDecisions() {
