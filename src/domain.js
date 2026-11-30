@@ -30,6 +30,49 @@ export function createService(store, adapter) {
     if (changed) await write('decisions', decisions);
   }
 
+  async function getExecutableDecision(id) {
+    const decisions = await read('decisions');
+    const decision = decisions[id];
+    if (!decision) throw new DomainError(404, 'not_found', 'Decision not found');
+    if (decision.status === 'executed') return { decisions, decision, alreadyExecuted: true };
+    if (decision.status !== 'pending') throw new DomainError(409, 'decision_not_pending', `Decision is ${decision.status}`);
+    const evidence = await read('evidence');
+    for (const reference of decision.evidenceSnapshot) {
+      const current = evidence[reference.id];
+      if (!current || current.revoked || current.version !== reference.version || current.digest !== reference.digest) {
+        decision.status = 'invalidated';
+        decision.invalidatedAt = now();
+        decision.invalidationReason = `Evidence ${reference.id} is missing, revoked, or superseded`;
+        decisions[id] = decision;
+        await write('decisions', decisions);
+        throw new DomainError(409, 'evidence_stale', decision.invalidationReason);
+      }
+    }
+    const problem = checkPolicy(decision.action, decision.policy);
+    if (problem) {
+      decision.status = 'rejected';
+      decision.reason = problem;
+      decisions[id] = decision;
+      await write('decisions', decisions);
+      throw new DomainError(409, 'policy_rejected', problem);
+    }
+    return { decisions, decision, alreadyExecuted: false };
+  }
+
+  async function recordExecution(id, decisions, decision, execution) {
+    decision.status = 'executed';
+    decision.executedAt = execution.executedAt;
+    decision.execution = execution;
+    decisions[id] = decision;
+    await write('decisions', decisions);
+    const ledger = await read('ledger');
+    if (!ledger.some((entry) => entry.transactionId === execution.transactionId)) {
+      ledger.push(execution);
+      await write('ledger', ledger);
+    }
+    return execution;
+  }
+
   return {
     async registerAgent(input) {
       if (!input || typeof input.id !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}$/.test(input.id) || typeof input.name !== 'string' || !input.name.trim()) {
@@ -141,52 +184,40 @@ export function createService(store, adapter) {
     async listDecisions() {
       return Object.values(await read('decisions')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     },
-    async executeDecision(id) {
+    async prepareDecision(id) {
+      const { decision, alreadyExecuted } = await getExecutableDecision(id);
+      if (alreadyExecuted) throw new DomainError(409, 'decision_already_executed', 'This decision has already been executed.');
+      try {
+        return await adapter.preparePayment({ decisionId: id, action: decision.action, evidenceSnapshotHash: decision.evidenceSnapshotHash });
+      } catch (error) {
+        throw new DomainError(502, 'execution_prepare_failed', error.message || 'Could not prepare the Diana wallet transaction');
+      }
+    },
+    async buildDecisionTransaction(id, { signature, approval }) {
+      const { decision, alreadyExecuted } = await getExecutableDecision(id);
+      if (alreadyExecuted) throw new DomainError(409, 'decision_already_executed', 'This decision has already been executed.');
+      try {
+        return await adapter.buildPaymentTransaction({ decisionId: id, action: decision.action, evidenceSnapshotHash: decision.evidenceSnapshotHash, signature, approval });
+      } catch (error) {
+        throw new DomainError(400, 'invalid_wallet_approval', error.message || 'Wallet approval is invalid');
+      }
+    },
+    async confirmDecision(id, transactionId) {
       const decisions = await read('decisions');
       const decision = decisions[id];
       if (!decision) throw new DomainError(404, 'not_found', 'Decision not found');
       if (decision.status === 'executed') return decision.execution;
-      if (decision.status !== 'pending') throw new DomainError(409, 'decision_not_pending', `Decision is ${decision.status}`);
-      const evidence = await read('evidence');
-      for (const reference of decision.evidenceSnapshot) {
-        const current = evidence[reference.id];
-        if (!current || current.revoked || current.version !== reference.version || current.digest !== reference.digest) {
-          decision.status = 'invalidated';
-          decision.invalidatedAt = now();
-          decision.invalidationReason = `Evidence ${reference.id} is missing, revoked, or superseded`;
-          decisions[id] = decision;
-          await write('decisions', decisions);
-          throw new DomainError(409, 'evidence_stale', decision.invalidationReason);
-        }
-      }
-      const problem = checkPolicy(decision.action, decision.policy);
-      if (problem) {
-        decision.status = 'rejected';
-        decision.reason = problem;
-        decisions[id] = decision;
-        await write('decisions', decisions);
-        throw new DomainError(409, 'policy_rejected', problem);
-      }
       let execution;
       try {
-        execution = await adapter.execute({
-          decisionId: id,
-          action: decision.action,
-          evidenceSnapshot: decision.evidenceSnapshot,
-          evidenceSnapshotHash: decision.evidenceSnapshotHash,
-        });
+        execution = await adapter.confirmPayment({ decisionId: id, action: decision.action, evidenceSnapshot: decision.evidenceSnapshot, evidenceSnapshotHash: decision.evidenceSnapshotHash, transactionId });
       } catch (error) {
-        throw new DomainError(502, 'execution_failed', error.message || 'Execution adapter failed');
+        throw new DomainError(502, 'execution_confirmation_failed', error.message || 'Could not verify the Diana transaction');
       }
-      decision.status = 'executed';
-      decision.executedAt = execution.executedAt;
-      decision.execution = execution;
-      decisions[id] = decision;
-      await write('decisions', decisions);
-      const ledger = await read('ledger');
-      ledger.push(execution);
-      await write('ledger', ledger);
-      return execution;
+      if (execution.pending) return execution;
+      return recordExecution(id, decisions, decision, execution);
+    },
+    async executeDecision() {
+      throw new DomainError(410, 'wallet_execution_required', 'Use the wallet prepare and confirmation flow to execute a decision.');
     },
     async getLedger() { return read('ledger'); },
   };

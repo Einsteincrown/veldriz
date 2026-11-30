@@ -44,6 +44,14 @@ function statusPill(status) {
   return `<span class="status status-${statusClass(status)}">${escapeHtml(status)}</span>`;
 }
 
+function dianaActionIssue(action = {}) {
+  if (!['transfer', 'payment', 'pay'].includes(String(action.type ?? '').toLowerCase())) return 'Diana vault supports transfer or payment actions only.';
+  if (String(action.currency ?? '').toUpperCase() !== 'QOR') return 'Diana vault payments must use QOR.';
+  if (!/^0x[a-f\d]{40}$/i.test(String(action.destination ?? ''))) return 'Enter a valid EVM destination address.';
+  if (!Number.isFinite(Number(action.amount)) || Number(action.amount) <= 0) return 'Enter a positive QOR payment amount.';
+  return '';
+}
+
 function decisionRows(list, compact = false) {
   if (!list.length) return `<tr><td colspan="${compact ? 5 : 6}"><div class="empty-state"><div class="empty-symbol">◌</div><strong>No decisions yet</strong><p>Create an authorization request and attach its supporting evidence.</p><button class="button button-secondary button-small" data-action="new-decision">Create a decision</button></div></td></tr>`;
   return list.map((item) => `<tr>
@@ -52,7 +60,7 @@ function decisionRows(list, compact = false) {
     ${compact ? '' : `<td>${escapeHtml(formatAmount(item.action))}</td>`}
     <td>${statusPill(item.status)}</td>
     <td>${escapeHtml(dateLabel(item.createdAt))}</td>
-    <td><button class="row-action" data-action="decision-detail" data-id="${escapeHtml(item.id)}">View</button>${item.status === 'pending' ? `<button class="row-action" data-action="execute" data-id="${escapeHtml(item.id)}" ${!state.execution?.ready ? 'disabled title="Diana vault is not configured and ready"' : ''}>Execute on Diana</button>` : ''}</td>
+    <td><button class="row-action" data-action="decision-detail" data-id="${escapeHtml(item.id)}">View</button>${item.status === 'pending' ? `<button class="row-action" data-action="execute" data-id="${escapeHtml(item.id)}" ${!state.execution?.ready || dianaActionIssue(item.action) ? `disabled title="${escapeHtml(dianaActionIssue(item.action) || 'Diana vault is not configured and ready')}"` : ''}>Execute on Diana</button>` : ''}</td>
   </tr>`).join('');
 }
 
@@ -115,7 +123,7 @@ function renderNetwork() {
 }
 
 function renderSettings() {
-  byId('page-settings').innerHTML = `${heading('WORKSPACE', 'Settings', 'Current execution and storage configuration.') }<div class="decision-detail-grid"><section class="panel settings-card"><h3>Execution and storage</h3><p>Veldriz stores workspace records in local JSON files and submits QOR payments through the Diana vault when it is configured and ready.</p><div class="status-line"><span>API</span><strong>${state.health?.status === 'ok' ? 'Online' : 'Unavailable'}</strong></div><div class="status-line"><span>Diana execution</span><strong>${state.execution?.ready ? 'Ready' : 'Unavailable'}</strong></div><div class="status-line"><span>Vault address</span><strong>${escapeHtml(state.execution?.contractAddress ?? 'Not configured')}</strong></div><div class="status-line"><span>Contract signer</span><strong>${escapeHtml(state.execution?.decisionSigner ?? 'Not connected')}</strong></div>${state.execution?.error ? `<div class="system-note"><strong>Execution unavailable</strong>${escapeHtml(state.execution.error)}</div>` : ''}</section><section class="panel settings-card"><h3>Evidence policy</h3><p>Each decision captures the evidence versions and content digests used at creation. Updating or revoking a source invalidates pending decisions that depend on it.</p><div class="system-note"><strong>Verified before submission</strong>Evidence freshness and policy are checked by the backend; the vault checks signature, replay, expiry, destination allowlist, payment cap, and policy version.</div></section></div>`;
+  byId('page-settings').innerHTML = `${heading('WORKSPACE', 'Settings', 'Current execution and storage configuration.') }<div class="decision-detail-grid"><section class="panel settings-card"><h3>Execution and storage</h3><p>Veldriz stores workspace records in local JSON files. Diana payments are signed and submitted from your connected QoreX EVM wallet.</p><div class="status-line"><span>API</span><strong>${state.health?.status === 'ok' ? 'Online' : 'Unavailable'}</strong></div><div class="status-line"><span>Diana execution</span><strong>${state.execution?.ready ? 'Ready' : 'Unavailable'}</strong></div><div class="status-line"><span>Vault address</span><strong>${escapeHtml(state.execution?.contractAddress ?? 'Not configured')}</strong></div><div class="status-line"><span>Contract signer</span><strong>${escapeHtml(state.execution?.decisionSigner ?? 'Not connected')}</strong></div>${state.execution?.error ? `<div class="system-note"><strong>Execution unavailable</strong>${escapeHtml(state.execution.error)}</div>` : ''}</section><section class="panel settings-card"><h3>Evidence policy</h3><p>Each decision captures the evidence versions and content digests used at creation. Updating or revoking a source invalidates pending decisions that depend on it.</p><div class="system-note"><strong>Verified before submission</strong>Evidence freshness and policy are checked by the backend; the vault checks signature, replay, expiry, destination allowlist, payment cap, and policy version.</div></section></div>`;
 }
 
 function renderAgents() {
@@ -177,7 +185,8 @@ function detailDecision(item) {
     const fresh = current && !current.revoked && current.version === reference.version && current.digest === reference.digest;
     return `<div class="evidence-check"><span class="check-mark" style="${fresh ? '' : 'background:#fbefee;color:#b85c59'}">${fresh ? '✓' : '!'}</span><div><strong>${escapeHtml(current?.source ?? reference.id)}</strong><small>Decision v${reference.version} · ${current ? `Current v${current.version}` : 'Missing'} · digest ${escapeHtml(reference.digest.slice(0, 12))}…</small></div></div>`;
   }).join('');
-  byId('detail-content').innerHTML = `<div class="modal-heading"><div><span class="eyebrow">DECISION DETAIL</span><h2>${escapeHtml(item.action?.type ?? 'Action')}</h2><p>${escapeHtml(shortId(item.id))} · created ${escapeHtml(dateLabel(item.createdAt))}</p></div><button class="modal-close" data-action="close-detail" aria-label="Close">×</button></div><div class="decision-detail-grid"><section class="panel"><div class="detail-block"><div class="detail-label">State</div><div class="detail-main">${statusPill(item.status)} <span style="margin-left:8px">${escapeHtml(item.reason ?? item.invalidationReason ?? '')}</span></div></div><div class="detail-block"><div class="detail-label">Requested action</div><div class="detail-main">${escapeHtml(formatAmount(item.action))}<span class="secondary-cell">Agent ${escapeHtml(item.agentId)} · ${escapeHtml(item.action?.destination ?? 'No destination')}</span></div></div><div class="detail-block"><div class="detail-label">Evidence snapshot</div>${evidenceChecks || '<p class="panel-subtitle">No snapshot items</p>'}<div class="detail-label" style="margin-top:15px">Snapshot hash</div><pre class="detail-pre">${escapeHtml(item.evidenceSnapshotHash ?? '—')}</pre></div><div class="detail-block"><div class="detail-label">Policy</div><pre class="detail-pre">${escapeHtml(JSON.stringify(item.policy ?? {}, null, 2))}</pre></div>${item.execution ? `<div class="detail-block"><div class="detail-label">Execution result</div><pre class="detail-pre">${escapeHtml(JSON.stringify(item.execution, null, 2))}</pre></div>` : ''}</section><aside class="panel settings-card"><h3>Diana contract execution</h3><p>Submitting requires a configured vault and signer plus a live EVM authorization window. Unavailable or rejected transactions remain pending and are not recorded as executions.</p>${item.status === 'pending' ? `<button class="button button-primary" data-action="execute" data-id="${escapeHtml(item.id)}" ${!state.execution?.ready ? 'disabled title="Diana vault is not configured and ready"' : ''}>Execute on Diana&nbsp; →</button>` : ''}</aside></div>`;
+  const actionIssue = dianaActionIssue(item.action);
+  byId('detail-content').innerHTML = `<div class="modal-heading"><div><span class="eyebrow">DECISION DETAIL</span><h2>${escapeHtml(item.action?.type ?? 'Action')}</h2><p>${escapeHtml(shortId(item.id))} · created ${escapeHtml(dateLabel(item.createdAt))}</p></div><button class="modal-close" data-action="close-detail" aria-label="Close">×</button></div><div class="decision-detail-grid"><section class="panel"><div class="detail-block"><div class="detail-label">State</div><div class="detail-main">${statusPill(item.status)} <span style="margin-left:8px">${escapeHtml(item.reason ?? item.invalidationReason ?? '')}</span></div></div><div class="detail-block"><div class="detail-label">Requested action</div><div class="detail-main">${escapeHtml(formatAmount(item.action))}<span class="secondary-cell">Agent ${escapeHtml(item.agentId)} · ${escapeHtml(item.action?.destination ?? 'No destination')}</span></div></div><div class="detail-block"><div class="detail-label">Evidence snapshot</div>${evidenceChecks || '<p class="panel-subtitle">No snapshot items</p>'}<div class="detail-label" style="margin-top:15px">Snapshot hash</div><pre class="detail-pre">${escapeHtml(item.evidenceSnapshotHash ?? '—')}</pre></div><div class="detail-block"><div class="detail-label">Policy</div><pre class="detail-pre">${escapeHtml(JSON.stringify(item.policy ?? {}, null, 2))}</pre></div>${item.execution ? `<div class="detail-block"><div class="detail-label">Execution result</div><pre class="detail-pre">${escapeHtml(JSON.stringify(item.execution, null, 2))}</pre></div>` : ''}</section><aside class="panel settings-card"><h3>Diana contract execution</h3><p>Connect your QoreX EVM wallet to sign the vault approval and transaction. The configured decision signer must match the connected wallet; review both prompts before approving.</p>${actionIssue ? `<div class="system-note"><strong>Cannot execute this decision</strong>${escapeHtml(actionIssue)}</div>` : ''}${item.status === 'pending' ? `<button class="button button-primary" data-action="execute" data-id="${escapeHtml(item.id)}" ${actionIssue || !state.execution?.ready ? `disabled title="${escapeHtml(actionIssue || state.execution?.error || 'Diana vault is not configured and ready')}"` : ''}>Connect wallet &amp; execute&nbsp; →</button>` : ''}</aside></div>`;
   byId('detail-modal').showModal();
 }
 
@@ -186,11 +195,54 @@ function openEvidenceDetail(item) {
   byId('detail-modal').showModal();
 }
 
+async function connectDianaEvmWallet() {
+  const provider = window.qorex?.evm ?? window.ethereum;
+  if (!provider?.request) throw new Error('QoreX EVM wallet was not detected. Open the workspace in QoreX or install its browser extension.');
+  const accounts = await provider.request({ method: 'eth_requestAccounts' });
+  const address = accounts?.[0];
+  if (!address) throw new Error('No wallet account was approved.');
+  let chainId = BigInt(await provider.request({ method: 'eth_chainId' }));
+  if (chainId !== 9800n) {
+    try {
+      await provider.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0x2648' }] });
+    } catch (error) {
+      if (error.code !== 4902) throw error;
+      await provider.request({ method: 'wallet_addEthereumChain', params: [{ chainId: '0x2648', chainName: 'QoreChain Diana Testnet', nativeCurrency: { name: 'QOR', symbol: 'QOR', decimals: 18 }, rpcUrls: [state.execution?.rpcUrl ?? 'https://evm-testnet.qore.host'], blockExplorerUrls: ['https://explore.qore.network'] }] });
+    }
+    chainId = BigInt(await provider.request({ method: 'eth_chainId' }));
+  }
+  if (chainId !== 9800n) throw new Error('Switch your wallet to QoreChain Diana Testnet (chain ID 9800).');
+  return { provider, address };
+}
+
 async function executeDecision(id) {
+  const decision = state.decisions.find((item) => item.id === id);
+  const actionIssue = dianaActionIssue(decision?.action);
+  if (actionIssue) { showToast(actionIssue, true); return; }
   if (!state.execution?.ready) { showToast(state.execution?.error ?? 'Diana execution is not configured.', true); return; }
-  if (!confirm('This submits a real QoreChain Diana transaction from the configured signer. Confirm the recipient, amount, vault, and live EVM authorization window before continuing.')) return;
-  try { const result = await api(`/v1/decisions/${encodeURIComponent(id)}/execute`, { method: 'POST', body: '{}' }); byId('detail-modal').close(); await loadData(); showToast(`Diana transaction confirmed: ${result.transactionId}`); }
-  catch (error) { await loadData(); showToast(error.message, true); }
+  const storageKey = `veldriz:diana:transaction:${id}`;
+  let transactionId = localStorage.getItem(storageKey);
+  try {
+    if (!transactionId) {
+      const { provider, address } = await connectDianaEvmWallet();
+      const prepared = await api(`/v1/decisions/${encodeURIComponent(id)}/prepare`, { method: 'POST', body: '{}' });
+      if (address.toLowerCase() !== prepared.expectedSigner.toLowerCase()) throw new Error(`Connect the configured decision signer wallet (${prepared.expectedSigner}) to continue.`);
+      const signature = await provider.request({ method: 'eth_signTypedData_v4', params: [address, JSON.stringify(prepared.typedData)] });
+      const transaction = await api(`/v1/decisions/${encodeURIComponent(id)}/transaction`, { method: 'POST', body: JSON.stringify({ signature, approval: prepared.typedData.message }) });
+      transactionId = await provider.request({ method: 'eth_sendTransaction', params: [{ from: address, to: transaction.to, data: transaction.data, value: transaction.value }] });
+      localStorage.setItem(storageKey, transactionId);
+      showToast('Wallet submitted the Diana transaction. Waiting for on-chain confirmation.');
+    }
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const result = await api(`/v1/decisions/${encodeURIComponent(id)}/confirm`, { method: 'POST', body: JSON.stringify({ transactionId }) });
+      if (!result.pending) {
+        localStorage.removeItem(storageKey);
+        byId('detail-modal').close(); await loadData(); showToast(`Diana transaction confirmed: ${result.transactionId}`); return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+    showToast(`Transaction ${transactionId} was submitted and is still pending. Click execute again later to check it.`);
+  } catch (error) { await loadData(); showToast(error.message, true); }
 }
 
 async function editEvidence(id) {

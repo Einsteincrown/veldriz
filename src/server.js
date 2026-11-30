@@ -115,12 +115,15 @@ export async function handler(request, response) {
     if (evidenceMatch && request.method === 'GET' && !evidenceMatch[2]) return send(response, 200, await service.getEvidence(decodeURIComponent(evidenceMatch[1])));
     if (evidenceMatch && request.method === 'POST' && evidenceMatch[2] === 'revoke') return send(response, 200, await service.revokeEvidence(decodeURIComponent(evidenceMatch[1])));
     if (evidenceMatch && request.method === 'PUT' && !evidenceMatch[2]) return send(response, 200, await service.updateEvidence(decodeURIComponent(evidenceMatch[1]), await readBody(request)));
-    const decisionMatch = path.match(/^\/v1\/decisions\/([^/]+)(?:\/(execute))?$/);
+    const decisionMatch = path.match(/^\/v1\/decisions\/([^/]+)(?:\/(prepare|transaction|confirm|execute))?$/);
     const agentMatch = path.match(/^\/v1\/agents\/([^/]+)$/);
     if (agentMatch && request.method === 'GET') return send(response, 200, await service.getAgent(decodeURIComponent(agentMatch[1])));
     if (agentMatch && request.method === 'PATCH') return send(response, 200, await service.setAgentStatus(decodeURIComponent(agentMatch[1]), (await readBody(request)).status));
     if (decisionMatch && request.method === 'GET' && !decisionMatch[2]) return send(response, 200, await service.getDecision(decodeURIComponent(decisionMatch[1])));
-    if (decisionMatch && request.method === 'POST' && decisionMatch[2] === 'execute') return send(response, 200, await service.executeDecision(decodeURIComponent(decisionMatch[1])));
+    if (decisionMatch && request.method === 'POST' && decisionMatch[2] === 'prepare') return send(response, 200, await service.prepareDecision(decodeURIComponent(decisionMatch[1])));
+    if (decisionMatch && request.method === 'POST' && decisionMatch[2] === 'transaction') return send(response, 200, await service.buildDecisionTransaction(decodeURIComponent(decisionMatch[1]), await readBody(request)));
+    if (decisionMatch && request.method === 'POST' && decisionMatch[2] === 'confirm') return send(response, 200, await service.confirmDecision(decodeURIComponent(decisionMatch[1]), (await readBody(request)).transactionId));
+    if (decisionMatch && request.method === 'POST' && decisionMatch[2] === 'execute') return send(response, 410, { error: { code: 'wallet_execution_required', message: 'Use the wallet prepare and confirmation flow to execute a decision.' } });
     return send(response, 404, { error: { code: 'not_found', message: 'Route not found' } });
   } catch (error) {
     if (error instanceof DomainError) return send(response, error.status, { error: { code: error.code, message: error.message } });

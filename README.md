@@ -125,12 +125,12 @@ flowchart LR
 
 Decision evaluation and on-chain enforcement happen in different places:
 
-| Check | Local API | Vault contract |
+| Check | API and connected wallet | Vault contract |
 | --- | --- | --- |
 | Agent exists and is active | Yes | No |
 | Evidence references exist and are current | Yes | No; the contract receives a committed hash |
 | `maxAmount`, currency, allowed destinations policy | Yes, on request creation and before execution | Destination allowlist and native QOR amount cap are independently enforced |
-| Approval signer | Signs locally with configured wallet | Recovers signer from EIP-712 signature and compares with `decisionSigner` |
+| Approval signer | API checks signature; connected wallet signs EIP-712 approval and transaction | Recovers signer from EIP-712 signature and compares with `decisionSigner` |
 | Expiry, replay, revocation, pause, policy version | Reads relevant vault state before submission | Enforced in contract |
 | Agent authentication | No | No |
 
@@ -173,7 +173,7 @@ The service scans pending decisions for the changed evidence ID and invalidates 
 
 ## Evidence snapshots
 
-Each decision stores a snapshot containing the referenced evidence IDs, versions, and digests plus a hash of that snapshot. The vault's EIP-712 approval binds that hash to the decision ID, recipient, amount, expiry, and current policy version. The contract cannot inspect the source evidence or prove that the signer evaluated it correctly; the configured backend signer is trusted to check current evidence before signing.
+Each decision stores a snapshot containing the referenced evidence IDs, versions, and digests plus a hash of that snapshot. The vault's EIP-712 approval binds that hash to the decision ID, recipient, amount, expiry, and current policy version. The contract cannot inspect the source evidence or prove that the signer evaluated it correctly; the API checks evidence freshness and the connected wallet matching the vault's configured decision signer signs the approval.
 
 ## Designed for agent integrations
 
@@ -195,7 +195,9 @@ The JSON API accepts requests on behalf of a registered agent ID. Registration i
 | `POST` | `/v1/evidence/:id/revoke` | Revoke evidence. |
 | `GET`, `POST` | `/v1/decisions` | List or create decisions. |
 | `GET` | `/v1/decisions/:id` | Get a decision. |
-| `POST` | `/v1/decisions/:id/execute` | Recheck and submit a pending payment to the real Diana vault. |
+| `POST` | `/v1/decisions/:id/prepare` | Recheck a pending payment and prepare wallet typed data. |
+| `POST` | `/v1/decisions/:id/transaction` | Verify the wallet approval and return Diana vault call data. |
+| `POST` | `/v1/decisions/:id/confirm` | Verify a submitted transaction and record it after the matching vault event is mined. |
 | `GET` | `/v1/ledger` | Read locally persisted successful execution records. |
 
 Requests are JSON and limited to 1 MiB. The server binds to `127.0.0.1` and has no API authentication; do not expose this prototype to an untrusted network.
@@ -204,7 +206,7 @@ Requests are JSON and limited to 1 MiB. The server binds to `127.0.0.1` and has 
 
 - **Fail closed on chain execution:** there is no simulation adapter. Without a verifiably ready Diana vault, execution returns an error and leaves a valid decision pending.
 - **Keep evidence truth off chain:** the service checks evidence freshness; the contract checks the signed commitment and payment authorization rules. The signer remains a trust boundary.
-- **Keep QoreX native and EVM flows distinct:** the native demo uses QoreX's native signing API; the vault integration uses a local mnemonic-derived EVM signer and EIP-712.
+- **Keep QoreX native and EVM flows distinct:** the native demo uses QoreX's native signing API; vault decisions use the connected QoreX EVM wallet to sign EIP-712 approvals and submit EVM transactions.
 - **Use local JSON while the prototype is small:** atomic file replacement keeps the setup dependency-light, but it does not provide database transactions, multi-process safety, or production durability.
 
 ## Implementation status
@@ -216,7 +218,7 @@ Requests are JSON and limited to 1 MiB. The server binds to `127.0.0.1` and has 
 | Evidence-bound decisions and invalidation | Implemented | Pending decisions are invalidated when referenced evidence changes or is revoked. |
 | Per-decision policy checks | Implemented | Supports `maxAmount`, `currency`, and `allowedDestinations`; no policy registry. |
 | Diana vault Solidity contract | Implemented | Source is in the repository; this status does not claim a verified live deployment. |
-| Diana EVM payment execution | Configuration dependent | Requires reachable Diana RPC, deployed vault, matching signer/owner, permissions, funds, and a live QoreChain authorization window. No confirmed transaction is published here. |
+| Diana EVM payment execution | Configuration dependent | Requires reachable Diana RPC, deployed vault, wallet matching the vault decision signer, allowlisted destination, funds, and a live QoreChain authorization window. No confirmed transaction is published here. |
 | QoreX native send page | Implemented | Calls the native QoreX API; actual wallet availability, broadcast, and shield result require a live QoreX session. |
 | Confirmed hybrid transaction proof and demo video | Not implemented | No eligible sender hash or video is recorded in this repository. |
 | Generated `create-qorechain-dapp` starter | Not implemented | Not present; custom demo page is not the generated starter. |
@@ -294,7 +296,7 @@ The app now uses Vercel's static hosting for the existing `public/` pages and a 
 1. Import this repository into Vercel. Set **Root Directory** to the directory containing `package.json`, `api/`, and `vercel.json` (the repository root for this project). Set **Framework Preset** to **Other** and **Node.js Version** to **22.x** (20.x or newer also satisfies the project engine requirement).
 2. Leave **Build Command** empty; there is no frontend compilation step. `vercel.json` sets **Output Directory** to `public`. Vercel installs dependencies from `package-lock.json` and discovers the function under `api/`.
 3. Create an Upstash Redis database and set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel Project Settings for Preview and Production. Redeploy after setting them. The hosted API intentionally returns `503 storage_not_configured` when these are absent instead of silently writing to ephemeral function storage.
-4. Do not add `DEPLOYER_MNEMONIC` or `QORECHAIN_CONTRACT_ADDRESS` to a public demo deployment. This API has no caller authentication. Keep real wallet signing local until a protected authorization flow is implemented; the hosted demo will still use the real evidence and decision logic, but payment execution will correctly remain unavailable.
+4. Never add `DEPLOYER_MNEMONIC` to a public deployment. The contract address is public configuration. Payment execution requires the user to connect the wallet matching the vault's `decisionSigner` and approve both the EIP-712 message and transaction; hosted records still require the configured Redis store.
 
 The frontend uses same-origin `/health` and `/v1/*` requests. `vercel.json` rewrites those paths to the serverless function and maps `/app` and `/qorex-demo` to the matching static pages. Browser assets such as CSS and JavaScript are served directly from `public/` by Vercel; they are not loaded from the function filesystem.
 

@@ -1,16 +1,16 @@
 # Diana vault integration
 
-The local API submits payment decisions through the deployed VeldrizVault. There is no simulated execution mode. The API binds to `127.0.0.1`, and the server process reads the signer phrase from `.env` without returning it from any endpoint.
+Payment decisions execute on Diana through the deployed VeldrizVault; there is no simulated execution mode. The API prepares the vault approval data, and the connected wallet signs the EIP-712 approval and submits the contract transaction. The API verifies the mined transaction before recording it. The wallet must be the vault's configured `decisionSigner`; its private key never leaves the wallet.
 
 ## Configure the local service
 
-Keep the existing `DEPLOYER_MNEMONIC` entry in `.env`. Add or update these values (use the deployed address from your deployment output):
+Add or update these values (use the deployed address from your deployment output):
 
 ```dotenv
 QORECHAIN_CONTRACT_ADDRESS=0x62deaF68b1Ae84C3519FC430Ea62b5fA19D18769
 ```
 
-The configured mnemonic must derive both the vault's `decisionSigner` and owner. The adapter refuses to report ready if either role differs. Restart `npm.cmd start` after changing `.env`; the already-running server does not reload environment values. Do not commit or share `.env`.
+The connected QoreX EVM wallet must match the deployed vault's `decisionSigner`. The API reads the deployed signer address and rejects signatures from any other account. `DEPLOYER_MNEMONIC` remains private and is only needed by the separate deployment and vault-management scripts. Restart `npm.cmd start` after changing `.env`; the already-running server does not reload environment values. Do not commit or share `.env`.
 
 Verify the contract address against the deployment output and run `npm.cmd run vault:diana -- status`. Start the service and check `http://localhost:8787/v1/execution`; execute only when it reports `mode: "onchain"` and `ready: true`. If the RPC is unavailable or the vault address is missing, payment execution stays unavailable and no local execution record is created.
 
@@ -50,15 +50,15 @@ Create evidence and a decision from `/app`. For an on-chain payment decision, us
 - destination: an EVM address already allowed in the vault
 - at least one current evidence record
 
-The backend rechecks the evidence snapshot and decision policy, checks the vault pause state, destination allowlist, maximum payment, and policy version, signs the contract's EIP-712 approval locally, then submits `executePayment`. The application asks for confirmation in the browser before sending. The EVM authorization window must be live at submission time; open a new one for each payment transaction. An off-chain EIP-712 signature does not consume the transaction window, but the EVM transaction does.
+The backend rechecks the evidence snapshot and decision policy, checks the vault pause state, destination allowlist, maximum payment, and policy version, then returns the EIP-712 approval payload. QoreX prompts you to sign that approval and then prompts again to send `executePayment`. The EVM wallet must be connected to the Diana chain and match the vault's `decisionSigner`. QoreX opens/manages the EVM authorization window as part of approving the transaction; when using MetaMask, open a matching account's window in QoreX first. The EIP-712 signature does not consume the transaction window, but the EVM transaction does.
 
-If submission fails because the window is closed, open another window and retry the still-pending decision. The adapter checks the contract's used-decision mapping and event log first to avoid submitting a duplicate when a previous transaction succeeded but its response was lost.
+If the browser closes after wallet submission, the transaction hash is kept in that browser's local storage. Reopen the same decision and choose execute again to check for confirmation without sending a second transaction.
 
 ## Boundaries
 
 - `/v1/execution` reports the selected adapter and whether the vault is ready.
 - `GET /v1/network` remains a read-only RPC status check.
 - Execution is a real Diana EVM transaction only when `/v1/execution` reports `ready: true`.
-- The local API uses the configured mnemonic to sign both the EIP-712 approval and the transaction. It does not request an extension signature popup. The QoreChain native lane's EVM window gates transaction admission.
+- The API never signs or broadcasts the payment. The connected wallet signs the approval and transaction; the API verifies the transaction receipt and matching vault event before recording execution.
 - Evidence freshness is checked by the local backend; the contract enforces signature validity, expiry, replay protection, revocation, allowlist, payment cap, and policy version.
 - The app is a single-user local prototype without API authentication. Keep it bound to loopback and do not expose it to a network.
