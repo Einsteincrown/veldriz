@@ -27,6 +27,7 @@ There is no hosted demo or demo video committed here. No product screenshots are
 - [Technology](#technology)
 - [Project layout](#project-layout)
 - [Run locally](#run-locally)
+- [Deploy to Vercel](#deploy-to-vercel)
 - [Tests](#tests)
 - [Documentation](#documentation)
 
@@ -254,6 +255,8 @@ Requests are JSON and limited to 1 MiB. The server binds to `127.0.0.1` and has 
 │   ├── deploy-diana.js
 │   ├── manage-vault-diana.js
 │   └── window-diana.js
+├── api/
+│   └── [...route].js
 ├── src/
 │   ├── chain-adapter.js
 │   ├── domain.js
@@ -267,6 +270,7 @@ Requests are JSON and limited to 1 MiB. The server binds to `127.0.0.1` and has 
 ├── .env.example
 ├── hardhat.config.js
 ├── package.json
+├── vercel.json
 └── README.md
 ```
 
@@ -282,6 +286,19 @@ npm start
 Open [http://localhost:8787](http://localhost:8787) for the landing page, [http://localhost:8787/app](http://localhost:8787/app) for the workspace, or [http://localhost:8787/qorex-demo](http://localhost:8787/qorex-demo) for the QoreX page. Set `PORT` to change the port and `VELDRIZ_DATA_DIR` to choose the local JSON data directory. Runtime Diana readiness can be inspected at `/v1/execution`.
 
 To configure real EVM payment execution, follow [the Diana vault integration guide](docs/onchain-integration.md). Keep `.env` and all wallet recovery material private. The example contract address in that guide must be independently verified against your deployment output before use; it is not evidence of a current deployment.
+
+## Deploy to Vercel
+
+The app now uses Vercel's static hosting for the existing `public/` pages and a Node.js Function for the existing API handler. `npm start` remains the local server entry point; Vercel does not run it as a persistent process. The root `api/[...route].js` adapter forwards hosted requests into the same router in `src/server.js`.
+
+1. Import this repository into Vercel. Set **Root Directory** to the directory containing `package.json`, `api/`, and `vercel.json` (the repository root for this project). Set **Framework Preset** to **Other** and **Node.js Version** to **22.x** (20.x or newer also satisfies the project engine requirement).
+2. Leave **Build Command** empty; there is no frontend compilation step. `vercel.json` sets **Output Directory** to `public`. Vercel installs dependencies from `package-lock.json` and discovers the function under `api/`.
+3. Create an Upstash Redis database and set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in Vercel Project Settings for Preview and Production. Redeploy after setting them. The hosted API intentionally returns `503 storage_not_configured` when these are absent instead of silently writing to ephemeral function storage.
+4. Do not add `DEPLOYER_MNEMONIC` or `QORECHAIN_CONTRACT_ADDRESS` to a public demo deployment. This API has no caller authentication. Keep real wallet signing local until a protected authorization flow is implemented; the hosted demo will still use the real evidence and decision logic, but payment execution will correctly remain unavailable.
+
+The frontend uses same-origin `/health` and `/v1/*` requests. `vercel.json` rewrites those paths to the serverless function and maps `/app` and `/qorex-demo` to the matching static pages. Browser assets such as CSS and JavaScript are served directly from `public/` by Vercel; they are not loaded from the function filesystem.
+
+Vercel functions are stateless and can run on different instances. Hosted Veldriz therefore uses the configured shared Redis store for agents, evidence, decisions, and ledger entries. Local runs continue to use the existing atomic JSON files. The Redis store preserves the current JSON-store interface; it does not turn the app into a multi-user production database or add authentication/transaction isolation.
 
 ## Tests
 

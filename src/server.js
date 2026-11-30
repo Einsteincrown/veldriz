@@ -9,16 +9,51 @@ import { QoreChainRpc } from './qorechain.js';
 import { readFile } from 'node:fs/promises';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const store = await new JsonStore(process.env.VELDRIZ_DATA_DIR ?? resolve(root, 'data')).init();
-const executionMode = 'onchain';
-const adapter = new QoreChainAdapter();
-const service = createService(store, adapter);
-const qorechain = new QoreChainRpc();
-const port = Number(process.env.PORT ?? 8787);
 const bodyLimit = 1024 * 1024;
 const publicDir = resolve(root, 'public');
 
+let application;
+let initialization;
+
+async function getApplication() {
+  if (application) return application;
+  if (!initialization) initialization = (async () => {
+    const hosted = process.env.VERCEL === '1';
+    const redisUrl = process.env.UPSTASH_REDIS_REST_URL;
+    const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+    if (hosted && (!redisUrl || !redisToken)) {
+      throw new DomainError(503, 'storage_not_configured', 'Configure UPSTASH_REDIS_REST_URL and UPSTASH_REDIS_REST_TOKEN in Vercel to enable persistent API storage.');
+    }
+    const dataDirectory = process.env.VELDRIZ_DATA_DIR
+      ?? (hosted ? '/tmp/veldriz-data' : resolve(root, 'data'));
+    const store = await new JsonStore(dataDirectory, { redisUrl, redisToken }).init();
+    const adapter = new QoreChainAdapter();
+    application = {
+      executionMode: 'onchain',
+      adapter,
+      service: createService(store, adapter),
+      qorechain: new QoreChainRpc(),
+    };
+    return application;
+  })();
+  try { return await initialization; }
+  catch (error) { initialization = undefined; throw error; }
+}
+
 async function readBody(request) {
+  if (request.body !== undefined) {
+    const parsedBody = request.body;
+    if (typeof parsedBody === 'string' || Buffer.isBuffer(parsedBody)) {
+      if (Buffer.byteLength(parsedBody) > bodyLimit) throw new DomainError(413, 'body_too_large', 'Request body exceeds 1 MiB');
+      try { return JSON.parse(parsedBody.toString()); }
+      catch { throw new DomainError(400, 'invalid_json', 'Request body must be valid JSON'); }
+    }
+    if (parsedBody && typeof parsedBody === 'object' && !Array.isArray(parsedBody)) {
+      if (Buffer.byteLength(JSON.stringify(parsedBody)) > bodyLimit) throw new DomainError(413, 'body_too_large', 'Request body exceeds 1 MiB');
+      return parsedBody;
+    }
+    throw new DomainError(400, 'invalid_json', 'Request body must be a JSON object');
+  }
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
@@ -47,8 +82,9 @@ async function sendAsset(response, file, contentType) {
   }
 }
 
-const server = createServer(async (request, response) => {
+export async function handler(request, response) {
   try {
+    const { executionMode, adapter, service, qorechain } = await getApplication();
     const url = new URL(request.url, `http://${request.headers.host ?? 'localhost'}`);
     const path = url.pathname;
     if (request.method === 'GET' && path === '/') return sendAsset(response, 'landing.html', 'text/html; charset=utf-8');
@@ -90,9 +126,11 @@ const server = createServer(async (request, response) => {
     console.error(error);
     return send(response, 500, { error: { code: 'internal_error', message: 'Internal server error' } });
   }
-});
+}
 
-server.listen(port, '127.0.0.1', () => {
-  const address = server.address();
-  console.log(`Veldriz API listening on http://127.0.0.1:${address.port} (${executionMode} execution)`);
-});
+if (process.env.VERCEL !== '1') {
+  const port = Number(process.env.PORT ?? 8787);
+  createServer(handler).listen(port, '127.0.0.1', () => {
+    console.log(`Veldriz API listening on http://127.0.0.1:${port} (onchain execution)`);
+  });
+}

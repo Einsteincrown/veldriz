@@ -5,6 +5,7 @@ cache/
 .env
 broadcast/
 node_modules/
+.vercel/
 cache/
 artifacts/
 out/
