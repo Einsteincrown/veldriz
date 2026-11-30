@@ -1,4 +1,9 @@
-const state = { decisions: [], evidence: [], ledger: [], agents: [], network: null, execution: null, health: null, page: 'overview', decisionQuery: '', decisionFilter: 'all' };
+const state = { decisions: [], evidence: [], ledger: [], agents: [], network: null, execution: null, health: null, wallet: null, page: 'overview', decisionQuery: '', decisionFilter: 'all' };
+let qorexEvmProvider = window.qorex?.evm ?? null;
+window.addEventListener('eip6963:announceProvider', (event) => {
+  if (event.detail?.info?.rdns === 'network.qore.qorex' && event.detail.provider?.request) qorexEvmProvider = event.detail.provider;
+});
+window.dispatchEvent(new Event('eip6963:requestProvider'));
 const byId = (id) => document.getElementById(id);
 const escapeHtml = (value = '') => String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 const shortId = (id = '') => id.length > 13 ? `${id.slice(0, 8)}…${id.slice(-4)}` : id;
@@ -157,6 +162,8 @@ function render() {
       ? 'Diana vault and signer are verified and ready.'
       : execution?.error ?? 'Configure the Diana vault address and signer.';
   }
+  const walletButton = byId('wallet-connect-button');
+  if (walletButton) walletButton.textContent = state.wallet?.address ? `Wallet ${shortId(state.wallet.address)}` : 'Connect QoreX';
   byId('pending-count').textContent = state.decisions.filter((item) => item.status === 'pending').length;
   document.querySelectorAll('[data-page]').forEach((element) => element.classList.toggle('active', element.dataset.page === state.page));
   document.querySelectorAll('.page-section').forEach((element) => element.classList.toggle('hidden', element.id !== `page-${state.page}`));
@@ -195,9 +202,15 @@ function openEvidenceDetail(item) {
   byId('detail-modal').showModal();
 }
 
+function discoverDianaEvmWallet() {
+  if (window.qorex?.evm?.request) return window.qorex.evm;
+  if (qorexEvmProvider?.request) return qorexEvmProvider;
+  if (window.ethereum?.request) return window.ethereum;
+  throw new Error('QoreX was not detected on this page. Open the app in the QoreX dApp browser or enable the QoreX browser extension for this site.');
+}
+
 async function connectDianaEvmWallet() {
-  const provider = window.qorex?.evm ?? window.ethereum;
-  if (!provider?.request) throw new Error('QoreX EVM wallet was not detected. Open the workspace in QoreX or install its browser extension.');
+  const provider = state.wallet?.provider ?? discoverDianaEvmWallet();
   const accounts = await provider.request({ method: 'eth_requestAccounts' });
   const address = accounts?.[0];
   if (!address) throw new Error('No wallet account was approved.');
@@ -212,6 +225,9 @@ async function connectDianaEvmWallet() {
     chainId = BigInt(await provider.request({ method: 'eth_chainId' }));
   }
   if (chainId !== 9800n) throw new Error('Switch your wallet to QoreChain Diana Testnet (chain ID 9800).');
+  state.wallet = { provider, address };
+  const walletButton = byId('wallet-connect-button');
+  if (walletButton) walletButton.textContent = `Wallet ${shortId(address)}`;
   return { provider, address };
 }
 
@@ -264,6 +280,11 @@ document.addEventListener('click', async (event) => {
   if (pageLink) { event.preventDefault(); state.page = pageLink.dataset.page; location.hash = state.page; byId('sidebar').classList.remove('open'); render(); return; }
   const control = event.target.closest('[data-action]'); if (!control) return;
   const { action, id } = control.dataset;
+  if (action === 'connect-wallet') {
+    try { const { address } = await connectDianaEvmWallet(); showToast(`QoreX connected: ${address}`); }
+    catch (error) { showToast(error.message, true); }
+    return;
+  }
   if (action === 'new-decision') openDecisionModal();
   if (action === 'close-decision') { byId('decision-form').reset(); byId('decision-modal').close('cancel'); }
   if (action === 'new-agent') byId('agent-modal').showModal();
