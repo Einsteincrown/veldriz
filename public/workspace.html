@@ -91,13 +91,13 @@
 
     <dialog class="modal" id="agent-modal">
       <form method="dialog" class="modal-card" id="agent-form">
-        <div class="modal-heading"><div><span class="eyebrow">AGENT REGISTRY</span><h2>Register an agent</h2><p>Add an identity used to group and authorize decision requests.</p></div><button class="modal-close" value="cancel" aria-label="Close">×</button></div>
+        <div class="modal-heading"><div><span class="eyebrow">AGENT REGISTRY</span><h2>Register an agent</h2><p>Add an identity used to group and authorize decision requests.</p></div><button class="modal-close" value="cancel" formnovalidate aria-label="Close">×</button></div>
         <div class="form-grid">
           <label class="form-field full-field"><span>Agent ID <em>Stable identifier; letters, numbers, dots, underscores, hyphens</em></span><input name="id" minlength="2" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{1,63}" placeholder="treasury-agent-01" required></label>
           <label class="form-field full-field"><span>Name</span><input name="name" maxlength="120" placeholder="Treasury assistant" required></label>
           <label class="form-field full-field"><span>Description <em>Optional</em></span><textarea name="description" rows="3" maxlength="500" placeholder="What this agent is responsible for"></textarea></label>
         </div>
-        <div class="modal-actions"><button class="button button-secondary" value="cancel">Cancel</button><button class="button button-primary" type="submit" value="default">Register agent</button></div>
+        <div class="modal-actions"><button class="button button-secondary" value="cancel" formnovalidate>Cancel</button><button class="button button-primary" type="submit" value="default">Register agent</button></div>
       </form>
     </dialog>
 
