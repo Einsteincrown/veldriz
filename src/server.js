@@ -90,6 +90,7 @@ export async function handler(request, response) {
     if (request.method === 'GET' && path === '/') return sendAsset(response, 'index.html', 'text/html; charset=utf-8');
     if (request.method === 'GET' && (path === '/app' || path === '/app/')) return sendAsset(response, 'workspace.html', 'text/html; charset=utf-8');
     if (request.method === 'GET' && (path === '/qorex-demo' || path === '/qorex-demo/')) return sendAsset(response, 'qorex-demo.html', 'text/html; charset=utf-8');
+    if (request.method === 'GET' && path === '/favicon.svg') return sendAsset(response, 'favicon.svg', 'image/svg+xml');
     if (request.method === 'GET' && path === '/qorex-demo.js') return sendAsset(response, 'qorex-demo.js', 'text/javascript; charset=utf-8');
     if (request.method === 'GET' && path === '/qorex-demo.css') return sendAsset(response, 'qorex-demo.css', 'text/css; charset=utf-8');
     if (request.method === 'GET' && path === '/app.css') return sendAsset(response, 'app.css', 'text/css; charset=utf-8');
