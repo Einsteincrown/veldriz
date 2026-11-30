@@ -194,6 +194,14 @@ function detailDecision(item) {
   }).join('');
   const actionIssue = dianaActionIssue(item.action);
   byId('detail-content').innerHTML = `<div class="modal-heading"><div><span class="eyebrow">DECISION DETAIL</span><h2>${escapeHtml(item.action?.type ?? 'Action')}</h2><p>${escapeHtml(shortId(item.id))} · created ${escapeHtml(dateLabel(item.createdAt))}</p></div><button class="modal-close" data-action="close-detail" aria-label="Close">×</button></div><div class="decision-detail-grid"><section class="panel"><div class="detail-block"><div class="detail-label">State</div><div class="detail-main">${statusPill(item.status)} <span style="margin-left:8px">${escapeHtml(item.reason ?? item.invalidationReason ?? '')}</span></div></div><div class="detail-block"><div class="detail-label">Requested action</div><div class="detail-main">${escapeHtml(formatAmount(item.action))}<span class="secondary-cell">Agent ${escapeHtml(item.agentId)} · ${escapeHtml(item.action?.destination ?? 'No destination')}</span></div></div><div class="detail-block"><div class="detail-label">Evidence snapshot</div>${evidenceChecks || '<p class="panel-subtitle">No snapshot items</p>'}<div class="detail-label" style="margin-top:15px">Snapshot hash</div><pre class="detail-pre">${escapeHtml(item.evidenceSnapshotHash ?? '—')}</pre></div><div class="detail-block"><div class="detail-label">Policy</div><pre class="detail-pre">${escapeHtml(JSON.stringify(item.policy ?? {}, null, 2))}</pre></div>${item.execution ? `<div class="detail-block"><div class="detail-label">Execution result</div><pre class="detail-pre">${escapeHtml(JSON.stringify(item.execution, null, 2))}</pre></div>` : ''}</section><aside class="panel settings-card"><h3>Diana contract execution</h3><p>Connect your QoreX EVM wallet to sign the vault approval and transaction. The configured decision signer must match the connected wallet; review both prompts before approving.</p>${actionIssue ? `<div class="system-note"><strong>Cannot execute this decision</strong>${escapeHtml(actionIssue)}</div>` : ''}${item.status === 'pending' ? `<button class="button button-primary" data-action="execute" data-id="${escapeHtml(item.id)}" ${actionIssue || !state.execution?.ready ? `disabled title="${escapeHtml(actionIssue || state.execution?.error || 'Diana vault is not configured and ready')}"` : ''}>Connect wallet &amp; execute&nbsp; →</button>` : ''}</aside></div>`;
+  if (actionIssue && item.status === 'pending') {
+    const panel = byId('detail-content').querySelector('.settings-card');
+    panel.innerHTML = state.execution?.ready
+      ? `<h3>Real Diana payment</h3><p>This decision contains evidence, not payment instructions. Create a new payment decision with the amount and recipient you intend to approve.</p><form class="form-grid payment-conversion"><label class="form-field full-field"><span>Amount (QOR)</span><input name="amount" type="number" min="0.000000000000000001" step="any" max="${state.execution.maxPaymentWei ? Number(state.execution.maxPaymentWei) / 1e18 : ''}" placeholder="0.01" required></label><label class="form-field full-field"><span>Recipient EVM address</span><input name="destination" type="text" placeholder="0x…" pattern="0x[a-fA-F0-9]{40}" required></label><button class="button button-primary full-field" type="button" data-action="create-payment-from-decision" data-id="${escapeHtml(item.id)}">Create payment decision</button></form>`
+      : `<h3>Real Diana payment</h3><p>${escapeHtml(state.execution?.error ?? 'Configure and verify the Diana vault before preparing a payment.')}</p>`;
+  }
+  const executeButton = byId('detail-content').querySelector('[data-action="execute"]');
+  if (executeButton && state.wallet?.address) executeButton.textContent = 'Sign & execute →';
   byId('detail-modal').showModal();
 }
 
@@ -229,6 +237,36 @@ async function connectDianaEvmWallet() {
   const walletButton = byId('wallet-connect-button');
   if (walletButton) walletButton.textContent = `Wallet ${shortId(address)}`;
   return { provider, address };
+}
+
+async function createPaymentFromDecision(id, button) {
+  const sourceDecision = state.decisions.find((item) => item.id === id);
+  const form = button.closest('form');
+  if (!sourceDecision || !form || !form.reportValidity()) return;
+  const formData = new FormData(form);
+  const amount = String(formData.get('amount')).trim();
+  const destination = String(formData.get('destination')).trim();
+  if (!Number.isFinite(Number(amount)) || Number(amount) <= 0 || !/^0x[a-f\d]{40}$/i.test(destination)) {
+    showToast('Enter a positive QOR amount and valid EVM recipient address.', true);
+    return;
+  }
+  const evidenceIds = (sourceDecision.evidenceSnapshot ?? []).map((reference) => reference.id);
+  if (!evidenceIds.length) { showToast('This decision has no evidence to carry into a real payment decision.', true); return; }
+  try {
+    const payment = await api('/v1/decisions', {
+      method: 'POST',
+      body: JSON.stringify({
+        agentId: sourceDecision.agentId,
+        action: { type: 'payment', amount, currency: 'QOR', destination },
+        evidenceIds,
+        policy: sourceDecision.policy ?? {},
+      }),
+    });
+    byId('detail-modal').close();
+    await loadData();
+    detailDecision(payment);
+    showToast('Real Diana payment decision created. Connect your wallet and review the signing prompts.');
+  } catch (error) { showToast(error.message, true); }
 }
 
 async function executeDecision(id) {
@@ -285,6 +323,7 @@ document.addEventListener('click', async (event) => {
     catch (error) { showToast(error.message, true); }
     return;
   }
+  if (action === 'create-payment-from-decision') { await createPaymentFromDecision(id, control); return; }
   if (action === 'new-decision') openDecisionModal();
   if (action === 'close-decision') { byId('decision-form').reset(); byId('decision-modal').close('cancel'); }
   if (action === 'new-agent') byId('agent-modal').showModal();
