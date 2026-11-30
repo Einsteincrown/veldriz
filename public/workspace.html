@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#faf9f5">
+    <meta name="description" content="Veldriz evidence-bound authorization workspace">
+    <title>Veldriz — Authorization workspace</title>
+    <link rel="stylesheet" href="/app.css">
+    <link rel="stylesheet" href="/dashboard-theme.css">
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#overview" aria-label="Veldriz home">
+          <span class="brand-mark"><span></span><span></span><span></span><span></span></span>
+          <span class="brand-name">veldriz<span class="brand-period">.</span></span>
+        </a>
+
+        <div class="workspace-switcher">
+          <div class="workspace-avatar">V</div>
+          <div class="workspace-copy"><strong>Veldriz</strong><span>Local project</span></div>
+          <span class="switch-chevron">⌄</span>
+        </div>
+
+        <div class="nav-label">WORKSPACE</div>
+        <nav class="primary-nav" aria-label="Main navigation">
+          <a class="nav-link active" href="#overview" data-page="overview"><span class="nav-icon">⌂</span><span>Overview</span></a>
+          <a class="nav-link" href="#decisions" data-page="decisions"><span class="nav-icon icon-check">✓</span><span>Decisions</span><span class="nav-count" id="pending-count">0</span></a>
+          <a class="nav-link" href="#evidence" data-page="evidence"><span class="nav-icon icon-stack">▤</span><span>Evidence</span></a>
+          <a class="nav-link" href="#agents" data-page="agents"><span class="nav-icon">◎</span><span>Agents</span></a>
+          <a class="nav-link" href="#policies" data-page="policies"><span class="nav-icon">◇</span><span>Policies</span></a>
+          <a class="nav-link" href="#ledger" data-page="ledger"><span class="nav-icon icon-ledger">↗</span><span>Activity</span></a>
+        </nav>
+
+        <div class="nav-label systems-label">SYSTEM</div>
+        <nav class="primary-nav">
+          <a class="nav-link" href="#network" data-page="network"><span class="nav-icon icon-orbit">◎</span><span>Network</span></a>
+          <a class="nav-link" href="/qorex-demo"><span class="nav-icon">◈</span><span>QoreX wallet</span></a>
+          <a class="nav-link" href="#settings" data-page="settings"><span class="nav-icon icon-settings">⚙</span><span>Settings</span></a>
+        </nav>
+
+        <div class="sidebar-bottom">
+          <div class="help-card"><div class="help-icon">✳</div><strong>Built for accountable autonomy</strong><p>Every action is tied to its evidence and policy.</p><a href="#evidence" data-page="evidence">Explore evidence <span>↗</span></a></div>
+        </div>
+      </aside>
+
+      <main class="main-area">
+        <header class="topbar">
+          <button class="mobile-menu" id="mobile-menu" aria-label="Toggle navigation">☰</button>
+          <div class="breadcrumbs"><span>Workspace</span><span class="crumb-slash">/</span><strong id="breadcrumb-current">Overview</strong></div>
+          <div class="topbar-actions">
+            <div class="environment-pill"><span class="env-dot"></span><span id="execution-mode-label">DIANA ON-CHAIN</span></div>
+            <button class="icon-button" id="refresh-button" title="Refresh data" aria-label="Refresh data">↻</button>
+          </div>
+        </header>
+
+        <div class="page-wrap">
+          <section class="page-section" id="page-overview"></section>
+          <section class="page-section hidden" id="page-decisions"></section>
+          <section class="page-section hidden" id="page-evidence"></section>
+          <section class="page-section hidden" id="page-ledger"></section>
+          <section class="page-section hidden" id="page-network"></section>
+          <section class="page-section hidden" id="page-settings"></section>
+          <section class="page-section hidden" id="page-agents"></section>
+          <section class="page-section hidden" id="page-policies"></section>
+        </div>
+        <footer class="app-footer"><span>Veldriz workspace</span><span><i></i> Diana transaction execution</span><span>Evidence first. Action second.</span></footer>
+      </main>
+    </div>
+
+    <div class="toast-region" id="toast-region" aria-live="polite"></div>
+    <dialog class="modal" id="decision-modal">
+      <form method="dialog" class="modal-card" id="decision-form">
+        <div class="modal-heading"><div><span class="eyebrow">NEW AUTHORIZATION</span><h2>Create a decision</h2><p>Connect an action to current evidence and policy.</p></div><button class="modal-close" value="cancel" aria-label="Close">×</button></div>
+        <div class="form-grid">
+          <label class="form-field full-field"><span>Registered agent</span><select name="agentId" id="agent-select" required></select><small id="agent-select-help"></small></label>
+          <label class="form-field full-field"><span>Action type</span><input name="type" placeholder="e.g. transfer" required></label>
+          <label class="form-field"><span>Amount</span><input name="amount" type="number" min="0" step="any" placeholder="0.00"></label>
+          <label class="form-field"><span>Currency</span><input name="currency" placeholder="e.g. QOR"></label>
+          <label class="form-field full-field"><span>Destination</span><input name="destination" placeholder="Wallet, service, or resource"></label>
+          <div class="form-field full-field"><span>Supporting evidence <em>Select at least one</em></span><div class="evidence-picker" id="evidence-picker"></div></div>
+          <div class="form-divider full-field"><span>POLICY GUARDRAILS</span></div>
+          <label class="form-field"><span>Maximum amount</span><input name="maxAmount" type="number" min="0" step="any" placeholder="No amount cap"></label>
+          <label class="form-field"><span>Policy currency</span><input name="policyCurrency" placeholder="e.g. QOR"></label>
+          <label class="form-field full-field"><span>Allowed destinations <em>Comma separated; leave blank for any</em></span><input name="allowedDestinations" placeholder="wallet-1, treasury"></label>
+        </div>
+        <div class="modal-actions"><button class="button button-secondary" value="cancel">Cancel</button><button class="button button-primary" id="submit-decision" type="submit" value="default"><span>Review decision</span><span>→</span></button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="agent-modal">
+      <form method="dialog" class="modal-card" id="agent-form">
+        <div class="modal-heading"><div><span class="eyebrow">AGENT REGISTRY</span><h2>Register an agent</h2><p>Add an identity used to group and authorize decision requests.</p></div><button class="modal-close" value="cancel" aria-label="Close">×</button></div>
+        <div class="form-grid">
+          <label class="form-field full-field"><span>Agent ID <em>Stable identifier; letters, numbers, dots, underscores, hyphens</em></span><input name="id" minlength="2" maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{1,63}" placeholder="treasury-agent-01" required></label>
+          <label class="form-field full-field"><span>Name</span><input name="name" maxlength="120" placeholder="Treasury assistant" required></label>
+          <label class="form-field full-field"><span>Description <em>Optional</em></span><textarea name="description" rows="3" maxlength="500" placeholder="What this agent is responsible for"></textarea></label>
+        </div>
+        <div class="modal-actions"><button class="button button-secondary" value="cancel">Cancel</button><button class="button button-primary" type="submit" value="default">Register agent</button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="evidence-modal">
+      <form method="dialog" class="modal-card" id="evidence-form">
+        <div class="modal-heading"><div><span class="eyebrow">EVIDENCE REGISTER</span><h2>Add evidence</h2><p>Record the source and material an agent decision depends on.</p></div><button class="modal-close" value="cancel" aria-label="Close">×</button></div>
+        <div class="form-grid">
+          <label class="form-field full-field"><span>Source</span><input name="source" placeholder="e.g. Vendor invoice #INV-2038" required></label>
+          <label class="form-field full-field"><span>Evidence content</span><textarea name="content" rows="5" placeholder="Paste the relevant statement, data, or observation…" required></textarea></label>
+          <label class="form-field full-field"><span>Metadata <em>Optional JSON</em></span><input name="metadata" placeholder='{"owner":"finance","reviewed":true}'></label>
+        </div>
+        <div class="modal-actions"><button class="button button-secondary" value="cancel">Cancel</button><button class="button button-primary" type="submit" value="default"><span>Save evidence</span><span>→</span></button></div>
+      </form>
+    </dialog>
+
+    <dialog class="modal" id="detail-modal"><div class="modal-card" id="detail-content"></div></dialog>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
