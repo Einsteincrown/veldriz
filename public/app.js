@@ -216,6 +216,7 @@ document.addEventListener('click', async (event) => {
   if (action === 'close-decision') { byId('decision-form').reset(); byId('decision-modal').close('cancel'); }
   if (action === 'new-agent') byId('agent-modal').showModal();
   if (action === 'new-evidence') byId('evidence-modal').showModal();
+  if (action === 'close-evidence') { byId('evidence-form').reset(); byId('evidence-modal').close(); }
   if (action === 'refresh') loadData();
   if (action === 'decision-detail') { const item = state.decisions.find((entry) => entry.id === id); if (item) detailDecision(item); }
   if (action === 'evidence-detail') { const item = state.evidence.find((entry) => entry.id === id); if (item) openEvidenceDetail(item); }
@@ -228,12 +229,13 @@ document.addEventListener('click', async (event) => {
 
 byId('decision-form').addEventListener('submit', async (event) => {
   event.preventDefault();
+  const formElement = event.currentTarget;
   if (event.submitter?.value === 'cancel') {
-    event.currentTarget.reset();
+    formElement.reset();
     byId('decision-modal').close('cancel');
     return;
   }
-  const form = new FormData(event.currentTarget);
+  const form = new FormData(formElement);
   const evidenceIds = form.getAll('evidenceIds');
   if (!evidenceIds.length) { showToast('Select at least one current evidence record.', true); return; }
   const action = { type: String(form.get('type')).trim() };
@@ -245,7 +247,7 @@ byId('decision-form').addEventListener('submit', async (event) => {
   if (form.get('policyCurrency')) policy.currency = String(form.get('policyCurrency')).trim();
   if (form.get('allowedDestinations')) policy.allowedDestinations = String(form.get('allowedDestinations')).split(',').map((value) => value.trim()).filter(Boolean);
   const body = { agentId: String(form.get('agentId')).trim(), action, evidenceIds, policy };
-  try { const decision = await api('/v1/decisions', { method: 'POST', body: JSON.stringify(body) }); byId('decision-modal').close(); event.currentTarget.reset(); await loadData(); state.page = 'decisions'; location.hash = 'decisions'; render(); detailDecision(decision); showToast(decision.status === 'pending' ? 'Decision created and ready for review.' : 'Decision created but policy rejected the action.'); }
+  try { const decision = await api('/v1/decisions', { method: 'POST', body: JSON.stringify(body) }); byId('decision-modal').close(); formElement.reset(); await loadData(); state.page = 'decisions'; location.hash = 'decisions'; render(); detailDecision(decision); showToast(decision.status === 'pending' ? 'Decision created and ready for review.' : 'Decision created but policy rejected the action.'); }
   catch (error) { showToast(error.message, true); }
 });
 
@@ -256,23 +258,24 @@ async function updateAgentStatus(id, status) {
 
 byId('agent-form').addEventListener('submit', async (event) => {
   event.preventDefault();
+  const formElement = event.currentTarget;
   if (event.submitter?.value === 'cancel') {
-    event.currentTarget.reset();
+    formElement.reset();
     byId('agent-modal').close();
     return;
   }
-  const form = new FormData(event.currentTarget);
+  const form = new FormData(formElement);
   try {
     await api('/v1/agents', { method: 'POST', body: JSON.stringify({ id: String(form.get('id')).trim(), name: String(form.get('name')).trim(), description: String(form.get('description')).trim() }) });
-    byId('agent-modal').close(); event.currentTarget.reset(); await loadData(); showToast('Agent registered.');
+    byId('agent-modal').close(); formElement.reset(); await loadData(); showToast('Agent registered.');
   } catch (error) { showToast(error.message, true); }
 });
 
 byId('evidence-form').addEventListener('submit', async (event) => {
-  event.preventDefault(); const form = new FormData(event.currentTarget); let metadata = {};
+  event.preventDefault(); const formElement = event.currentTarget; const form = new FormData(formElement); let metadata = {};
   try { if (form.get('metadata')) metadata = JSON.parse(String(form.get('metadata'))); }
   catch { showToast('Metadata must be valid JSON.', true); return; }
-  try { await api('/v1/evidence', { method: 'POST', body: JSON.stringify({ source: String(form.get('source')).trim(), content: String(form.get('content')), metadata }) }); byId('evidence-modal').close(); event.currentTarget.reset(); await loadData(); state.page = 'evidence'; location.hash = 'evidence'; render(); showToast('Evidence added to the register.'); }
+  try { await api('/v1/evidence', { method: 'POST', body: JSON.stringify({ source: String(form.get('source')).trim(), content: String(form.get('content')), metadata }) }); byId('evidence-modal').close(); formElement.reset(); await loadData(); state.page = 'evidence'; location.hash = 'evidence'; render(); showToast('Evidence added to the register.'); }
   catch (error) { showToast(error.message, true); }
 });
 

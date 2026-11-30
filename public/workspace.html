@@ -104,13 +104,13 @@
 
     <dialog class="modal" id="evidence-modal">
       <form method="dialog" class="modal-card" id="evidence-form">
-        <div class="modal-heading"><div><span class="eyebrow">EVIDENCE REGISTER</span><h2>Add evidence</h2><p>Record the source and material an agent decision depends on.</p></div><button class="modal-close" value="cancel" aria-label="Close">×</button></div>
+        <div class="modal-heading"><div><span class="eyebrow">EVIDENCE REGISTER</span><h2>Add evidence</h2><p>Record the source and material an agent decision depends on.</p></div><button class="modal-close" type="button" data-action="close-evidence" aria-label="Close">×</button></div>
         <div class="form-grid">
           <label class="form-field full-field"><span>Source</span><input name="source" placeholder="e.g. Vendor invoice #INV-2038" required></label>
           <label class="form-field full-field"><span>Evidence content</span><textarea name="content" rows="5" placeholder="Paste the relevant statement, data, or observation…" required></textarea></label>
           <label class="form-field full-field"><span>Metadata <em>Optional JSON</em></span><input name="metadata" placeholder='{"owner":"finance","reviewed":true}'></label>
         </div>
-        <div class="modal-actions"><button class="button button-secondary" value="cancel">Cancel</button><button class="button button-primary" type="submit" value="default"><span>Save evidence</span><span>→</span></button></div>
+        <div class="modal-actions"><button class="button button-secondary" type="button" data-action="close-evidence">Cancel</button><button class="button button-primary" type="submit" value="default"><span>Save evidence</span><span>→</span></button></div>
       </form>
     </dialog>
 
