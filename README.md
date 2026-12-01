@@ -2,9 +2,11 @@
 
 ### Evidence changes. Decisions must too.
 
-Veldriz is a local prototype for evidence-bound authorization workflows. It records agent identities, versions evidence, and invalidates pending decisions when their evidence changes. It can submit a real Diana EVM payment through a configured VeldrizVault, but only when the vault, signer, and network are verified at runtime. This repository does not include an autonomous agent runtime or a verified deployment/transaction.
+Veldriz is a local prototype for evidence-bound authorization workflows. It records agent identities, versions evidence, and invalidates pending decisions when their evidence changes. It can submit a real Diana EVM payment through a configured VeldrizVault, but only when the vault, signer, and network are verified at runtime
 
-**Workspace:** [open the local app](http://localhost:8787/app) after starting the server · **Landing page:** [localhost:8787](http://localhost:8787/) · **QoreX native transfer demo:** [localhost:8787/qorex-demo](http://localhost:8787/qorex-demo)
+**Workspace:** [localhost:8787](http://localhost:8787/) ·
+
+**QoreX native transfer demo:** [localhost:8787/qorex-demo](http://localhost:8787/qorex-demo)
 
 Demo video link : https://x.com/juraucrypt/status/2127613207942447547?a=KmvwWrPKHcJkPB2X2UU&s=20: 
 
